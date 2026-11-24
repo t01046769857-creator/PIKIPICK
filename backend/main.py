@@ -26,6 +26,7 @@ from .models import (Activity, ActivityVersion, EnrolledChild, HomeRecordAccessG
                      PlayEvent, Player, PlaySession, PlaySessionContext,
                      TeacherAccount, TeacherAuthSession, TeacherChildAssignment,
                      TeacherInstitutionMembership, utcnow)
+from .reward_service import mark_theme_discovered, reconcile_rewards, reward_snapshot
 from .schemas import EventCreate, InstitutionPlayLeaseCreate, RagPlayAnalysis, RagSearch, SessionCreate, TeacherLogin
 from .settings import ConfigurationError, Settings
 
@@ -335,6 +336,8 @@ def matching_event(existing: PlayEvent, payload: EventCreate):
                if key != "client_event_id")
 
 
+from .learning_validation import LearningValidationError, GAME_RULES, validate_learning_round
+
 def version_config(version: ActivityVersion):
     if not isinstance(version.config, dict):
         raise HTTPException(503, "Activity version configuration is invalid")
@@ -355,6 +358,25 @@ def validate_event(payload: EventCreate, session: PlaySession, activity: Activit
     if payload.event_type == "session_ended":
         if payload.success is not None:
             raise HTTPException(422, "Session end must not contain a round result")
+        return
+    # A learning activity is server-validated only when it uses the published
+    # round contract.  Older/custom activity versions may still use a generic
+    # event type and must remain compatible with the shared session tables.
+    if activity.slug in GAME_RULES and payload.event_type == "round_result":
+        try:
+            validate_learning_round(
+                activity.slug,
+                session.mode,
+                payload.event_type,
+                payload.round_index,
+                payload.success,
+                payload.details,
+            )
+        except LearningValidationError as error:
+            raise HTTPException(
+                422,
+                str(error),
+            ) from error
         return
     if activity.slug == "rock-paper-scissors" and payload.event_type == "round_result":
         detail = payload.details
@@ -599,6 +621,9 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         config = version_config(version)
         if "modes" in config and payload.mode not in config["modes"]:
             raise HTTPException(422, "Mode is not enabled for this activity version")
+        if activity.slug in GAME_RULES and "round_result" in config.get("event_types", []) \
+                and payload.mode != GAME_RULES[activity.slug][2]:
+            raise HTTPException(422, "Mode is not implemented for this learning activity")
         if activity.slug == "rock-paper-scissors" and payload.mode not in ("WIN", "LOSE", "DRAW"):
             raise HTTPException(422, "A rock-paper-scissors session needs WIN, LOSE or DRAW mode")
         if payload.institution_play_token:
@@ -643,6 +668,10 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         if existing:
             if not matching_event(existing, payload):
                 raise HTTPException(409, "Event id already has different data")
+            # A retry is also a safe opportunity to reconcile a reward row if a
+            # previous process completed the event before reward tables existed.
+            reconcile_rewards(db, session.player_id, session.id)
+            db.commit()
             response.status_code = 200
             return event_output(existing)
         if session.status != "active":
@@ -657,6 +686,7 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
             if context and context.environment == "INSTITUTION":
                 lease.status = "ended"
                 lease.ended_at = session.ended_at
+        reconcile_rewards(db, session.player_id, session.id)
         try:
             db.commit()
         except IntegrityError:
@@ -682,6 +712,22 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         return {"session": session_output(session), "events": [event_output(event) for event in page],
                 "event_count": count, "has_more": more,
                 "next_after_sequence": page[-1].sequence if page else after_sequence}
+
+    @application.get("/api/sessions/{session_id}/rewards")
+    def read_session_rewards(session_id: UUID, authorization: str | None = Header(default=None),
+                             db: Session = Depends(get_db)):
+        session = authorize_session(db, session_id, authorization)
+        return reward_snapshot(db, session.player_id)
+
+    @application.post("/api/sessions/{session_id}/themes/{theme_slug}/discover")
+    def discover_theme(session_id: UUID, theme_slug: str,
+                       authorization: str | None = Header(default=None),
+                       db: Session = Depends(get_db)):
+        session = authorize_session(db, session_id, authorization)
+        if not mark_theme_discovered(db, session.player_id, theme_slug):
+            raise HTTPException(409, "Theme is not unlocked for this player")
+        db.commit()
+        return reward_snapshot(db, session.player_id)
 
     return application
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { learningRecordingService } from '../game/learning/learningApiRecorder';
 import { PikiHand } from './PikiHand';
 import { PikiCharacter } from './PikiCharacter';
 import type { Gesture } from '../game/types';
@@ -123,8 +124,18 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
     return () => window.clearInterval(timer);
   }, [problem.id]);
 
+  useEffect(() => {
+    return () => {
+      learningRecordingService.close(gameId);
+    };
+  }, [gameId]);
+
   const nextLevelAvailable = useMemo(() => suggestNextLevel(progress) && progress.currentLevel < game.levels.length, [game.levels.length, progress]);
-  const recordAnswer = (correct: boolean, message: string) => {
+  const recordAnswer = (
+    correct: boolean,
+    message: string,
+    selectedAnswer: string | number,
+  ) => {
     if (feedback) return;
     const next = updateLearningProgress(progress, {
       ruleId: problem.ruleId,
@@ -135,21 +146,32 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
     });
     setProgress(next);
     saveLearningProgress(next);
+
+    learningRecordingService.record(gameId, {
+      problemId: problem.id,
+      level: problem.level,
+      ruleId: problem.ruleId,
+      correct,
+      usedHint: hint,
+      touchEvents,
+      selectedAnswer,
+    });
+
     setFeedback({ correct, message });
   };
 
-  const answerMuk = (choice: Gesture) => recordAnswer(judgeMukProblem(problem as MukProblem, choice), `다음에는 ${gestureName(correctMukChoice(problem as MukProblem))}도 살펴봐요.`);
+  const answerMuk = (choice: Gesture) => recordAnswer(judgeMukProblem(problem as MukProblem, choice), `다음에는 ${gestureName(correctMukChoice(problem as MukProblem))}도 살펴봐요.`, choice);
   const answerCounting = (value: number) => {
     const counting = problem as CountingProblem;
-    recordAnswer(isCountingAnswer(counting, value), `${counting.target}개의 사물을 찾았어요. 다시 세어도 괜찮아요.`);
+    recordAnswer(isCountingAnswer(counting, value), `${counting.target}개의 사물을 찾았어요. 다시 세어도 괜찮아요.`, value);
   };
   const answerNumber = (value: number) => {
     const number = problem as NumberProblem;
-    recordAnswer(isNumberAnswer(number, value), `정답은 ${number.answer}이에요. 숫자와 그림을 함께 봤어요.`);
+    recordAnswer(isNumberAnswer(number, value), `정답은 ${number.answer}이에요. 숫자와 그림을 함께 봤어요.`, value);
   };
   const answerPattern = (value: PatternSymbol) => {
     const pattern = problem as PatternProblem;
-    recordAnswer(isPatternAnswer(pattern, value), `다음 그림은 ${patternLabels[pattern.answer]}이에요.`);
+    recordAnswer(isPatternAnswer(pattern, value), `다음 그림은 ${patternLabels[pattern.answer]}이에요.`, value);
   };
 
   const nextProblem = () => {

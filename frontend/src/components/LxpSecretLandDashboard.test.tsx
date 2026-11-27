@@ -14,7 +14,9 @@ describe('LxpBadgeCollection', () => {
     expect(html).toContain('lxp-secret__collection--badge-page');
     expect(html).toContain('lxp-secret__collection-header');
     expect(html).not.toContain('새 놀이 만나기');
-    expect(html).toContain('lxp-secret__badge-card is-earned');
+    expect(html).toContain('공식 70개 배지 도감');
+    expect(html).toContain('1 / 12');
+    expect(html).toContain('collection/badge-01.png');
   });
 });
 
@@ -37,7 +39,9 @@ describe('LxpSecretLandDashboard world layers', () => {
     expect(html).toContain('<section class="lxp-secret__treasure-display" aria-label="내가 발견한 보물">');
     expect(html).not.toContain('lxp-secret__treasure-display" onClick');
     expect(html).toContain('lxp-secret__badge-book');
-    expect(html).toContain('lxp-secret__treasure-case is-closed');
+    expect(html).toContain('class="treasure-attraction"');
+    expect(html).toContain('chest-master-closed.png');
+    expect(html).not.toContain('lxp-secret__treasure-closed-lid');
     expect(html).not.toContain('lxp-secret__treasure-chest-front-mask');
     expect(html).not.toContain('lxp-secret__path-shadow');
   });
@@ -51,17 +55,18 @@ describe('LxpSecretLandDashboard world layers', () => {
 });
 
 describe('badge concept assets', () => {
-  it('keeps all 40 source PNGs available and maps only verified ID matches', () => {
-    expect(badgeConceptAssets).toHaveLength(40);
+  it('exposes only the 70 official package PNGs through the asset registry', () => {
+    expect(badgeConceptAssets).toHaveLength(70);
+    expect(new Set(badgeConceptAssets).size).toBe(70);
     expect(Object.values(badgeAssetById)).toHaveLength(4);
-    expect(Object.keys(badgeAssetByConceptId)).toHaveLength(36);
+    expect(Object.keys(badgeAssetByConceptId)).toHaveLength(4);
     expect(badgeAssetById.FIVE_SUCCESSES).toBeTruthy();
-    expect(badgeAssetByConceptId['crystal-palace']).toContain('collection/badge-art-01');
-    expect(badgeAssetByConceptId['dragon-egg']).toContain('badge_concept_02-clean');
-    expect(badgeAssetByConceptId['rainbow-butterfly']).toContain('badge_concept_03-clean');
-    expect(badgeAssetByConceptId['treasure-chest']).toContain('collection/badge-art-04');
-    expect(badgeAssetByConceptId['future-10']).toContain('collection/badge-art-39');
-    expect(badgeAssetByConceptId['starlight-key']).toBeTruthy();
+    expect(badgeAssetByConceptId['crystal-palace']).toContain('collection/badge-01');
+    expect(badgeAssetByConceptId['dragon-egg']).toContain('collection/badge-02');
+    expect(badgeAssetByConceptId['rainbow-butterfly']).toContain('collection/badge-03');
+    expect(badgeAssetByConceptId['treasure-chest']).toContain('collection/badge-04');
+    expect(badgeAssetByConceptId['future-10']).toBeUndefined();
+    expect(badgeAssetByConceptId['starlight-key']).toBeUndefined();
     expect(badgeAssetById.NEW_ACTIVITY).toBeUndefined();
   });
 });

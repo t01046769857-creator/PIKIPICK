@@ -1,0 +1,140 @@
+{
+  "note": "Bounding boxes are measured; right/bottom exclusive. They are not hinge coordinates. All generated layers are candidates, not pixel-perfect extraction.",
+  "assets": {
+    "chest-master-closed.png": {
+      "size": [
+        1254,
+        1254
+      ],
+      "mode": "RGBA",
+      "alphaMax": 255,
+      "bboxAlpha128": [
+        118,
+        188,
+        1134,
+        1033
+      ],
+      "bboxAlpha8": [
+        117,
+        187,
+        1135,
+        1034
+      ]
+    },
+    "chest-body.png": {
+      "size": [
+        1254,
+        1254
+      ],
+      "mode": "RGBA",
+      "alphaMax": 255,
+      "bboxAlpha128": [
+        125,
+        444,
+        1122,
+        1036
+      ],
+      "bboxAlpha8": [
+        124,
+        444,
+        1123,
+        1037
+      ]
+    },
+    "chest-lid-closed.png": {
+      "size": [
+        1254,
+        1254
+      ],
+      "mode": "RGBA",
+      "alphaMax": 255,
+      "bboxAlpha128": [
+        113,
+        185,
+        1141,
+        665
+      ],
+      "bboxAlpha8": [
+        112,
+        184,
+        1142,
+        666
+      ]
+    },
+    "chest-lid-open.png": {
+      "size": [
+        1254,
+        1254
+      ],
+      "mode": "RGBA",
+      "alphaMax": 255,
+      "bboxAlpha128": [
+        66,
+        199,
+        1182,
+        915
+      ],
+      "bboxAlpha8": [
+        66,
+        198,
+        1184,
+        916
+      ]
+    },
+    "chest-interior.png": {
+      "size": [
+        1254,
+        1254
+      ],
+      "mode": "RGBA",
+      "alphaMax": 255,
+      "bboxAlpha128": [
+        187,
+        316,
+        1041,
+        924
+      ],
+      "bboxAlpha8": [
+        186,
+        315,
+        1204,
+        1190
+      ]
+    },
+    "chest-opening-vfx.png": {
+      "size": [
+        1254,
+        1254
+      ],
+      "mode": "RGBA",
+      "alphaMax": 254,
+      "bboxAlpha128": [
+        98,
+        139,
+        1163,
+        979
+      ],
+      "bboxAlpha8": [
+        51,
+        119,
+        1179,
+        1028
+      ]
+    },
+    "chest-shadow.png": {
+      "size": [
+        1254,
+        1254
+      ],
+      "mode": "RGBA",
+      "alphaMax": 101,
+      "bboxAlpha128": null,
+      "bboxAlpha8": [
+        191,
+        940,
+        1061,
+        1064
+      ]
+    }
+  }
+}

@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHEST_ARTBOARD,
+  CHEST_LAYOUT,
+  getChestDrawOrder,
+  getChestContainTransform,
+  getOpenLidHingeWorldPoint,
+} from './chestAttractionGeometry';
+
+describe('ChestAttractionLab geometry', () => {
+  it('keeps the open lid hinge aligned with the rear body rim in shared artwork coordinates', () => {
+    const bodyRearRimY = CHEST_LAYOUT.bodyOffset.y + CHEST_LAYOUT.closedLidPivot.y;
+    const openHingeY = CHEST_LAYOUT.openLidPosition.y;
+    expect(bodyRearRimY).toBe(openHingeY);
+    expect(getOpenLidHingeWorldPoint()).toEqual({ x: 627, y: bodyRearRimY });
+    expect(CHEST_LAYOUT.openLidPosition.y - CHEST_LAYOUT.openLidSourceHinge.y).toBe(-196);
+  });
+
+  it('fits desktop and tablet stages without distorting the common artboard', () => {
+    for (const [width, height] of [[1440, 900], [1024, 768], [768, 1024]]) {
+      const fit = getChestContainTransform(width, height);
+      expect(fit.scale).toBeGreaterThan(0);
+      expect(CHEST_LAYOUT.frame.width * fit.scale).toBeLessThanOrEqual(width);
+      expect(CHEST_LAYOUT.frame.height * fit.scale).toBeLessThanOrEqual(height);
+    }
+    expect(CHEST_ARTBOARD).toEqual({ width: 1254, height: 1254 });
+  });
+
+  it('uses pose-specific draw order so the closed lid seals the open body artwork', () => {
+    const closed = getChestDrawOrder('closed');
+    const opening = getChestDrawOrder('opening');
+    const open = getChestDrawOrder('open');
+    expect(closed.indexOf('closed-lid')).toBeGreaterThan(closed.indexOf('body'));
+    expect(opening.indexOf('body')).toBeGreaterThan(opening.indexOf('open-lid'));
+    expect(open.indexOf('body')).toBeGreaterThan(open.indexOf('open-lid'));
+    expect(closed.at(-1)).toBe('debug');
+    expect(open.at(-3)).toBe('vfx');
+  });
+
+  it('keeps the interior layer beneath the shell layers', () => {
+    const closed = getChestDrawOrder('closed');
+    const open = getChestDrawOrder('open');
+    expect(closed.indexOf('interior')).toBeLessThan(closed.indexOf('body'));
+    expect(open.indexOf('interior')).toBeLessThan(open.indexOf('body'));
+  });
+
+  it('clips the interior to the supplied alpha-128 artwork bounds', () => {
+    expect(CHEST_LAYOUT.interiorClip).toEqual({ x: 186, y: 450, width: 855, height: 609 });
+    expect(CHEST_LAYOUT.interiorClip.x + CHEST_LAYOUT.interiorClip.width).toBe(1041);
+    expect(CHEST_LAYOUT.interiorClip.y + CHEST_LAYOUT.interiorClip.height).toBe(1059);
+  });
+});

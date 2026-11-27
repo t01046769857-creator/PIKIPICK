@@ -101,7 +101,14 @@ export type LearningRecordingStatus =
 export interface RewardSnapshot {
   schema_ready: boolean;
   earned_badge_count?: number;
-  badges?: Array<{ slug: string; title: string }>;
+  badges?: Array<{
+    id?: string;
+    slug: string;
+    title: string;
+    description?: string | null;
+    category?: string;
+    earned_at?: string | null;
+  }>;
   themes?: Array<{ theme_slug: string; unlocked: boolean; discovered_at?: string | null }>;
 }
 

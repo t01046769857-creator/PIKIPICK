@@ -8,7 +8,7 @@ import lidOpenUrl from '../assets/treasure/chest-attraction-v1/chest-lid-open.pn
 import masterClosedUrl from '../assets/treasure/chest-attraction-v1/chest-master-closed.png';
 import openingVfxUrl from '../assets/treasure/chest-attraction-v1/chest-opening-vfx.png';
 import shadowUrl from '../assets/treasure/chest-attraction-v1/chest-shadow.png';
-import { CHEST_ARTBOARD, CHEST_LAYOUT, getChestContainTransform, getChestDrawOrder, type ChestDrawLayer, type ChestRenderState } from './chestAttractionGeometry';
+import { CHEST_ARTBOARD, CHEST_LAYOUT, getChestClosedAlphaTransform, getChestContainTransform, getChestDrawOrder, type ChestDrawLayer, type ChestRenderState } from './chestAttractionGeometry';
 
 export type ChestPose = 'closed' | 'open' | 'master';
 
@@ -19,6 +19,11 @@ export interface ChestLayerOptions {
   bloom: boolean;
   particles: boolean;
   debug: boolean;
+}
+
+export interface ChestAttractionRenderOptions {
+  fitMode?: 'contain' | 'closed-alpha';
+  closedAlphaWidth?: number;
 }
 
 const DEFAULT_LAYERS: ChestLayerOptions = {
@@ -33,6 +38,7 @@ const DEFAULT_LAYERS: ChestLayerOptions = {
 export class ChestAttractionPixi {
   private readonly app: Application;
   private readonly host: HTMLElement;
+  private readonly renderOptions: ChestAttractionRenderOptions;
   private readonly root = new Container();
   private readonly world = new Container();
   private readonly shadow: Sprite;
@@ -61,9 +67,10 @@ export class ChestAttractionPixi {
   private renderPose: ChestRenderState = 'closed';
   private destroyed = false;
 
-  private constructor(host: HTMLElement, app: Application, sprites: Record<string, Sprite>) {
+  private constructor(host: HTMLElement, app: Application, sprites: Record<string, Sprite>, renderOptions: ChestAttractionRenderOptions) {
     this.host = host;
     this.app = app;
+    this.renderOptions = renderOptions;
     this.shadow = sprites.shadow;
     this.interior = sprites.interior;
     this.closedLid = sprites.closedLid;
@@ -96,7 +103,7 @@ export class ChestAttractionPixi {
     this.resizeScene();
   }
 
-  static async create(host: HTMLElement): Promise<ChestAttractionPixi> {
+  static async create(host: HTMLElement, renderOptions: ChestAttractionRenderOptions = {}): Promise<ChestAttractionPixi> {
     const app = new Application();
     await app.init({
       backgroundAlpha: 0,
@@ -127,7 +134,7 @@ export class ChestAttractionPixi {
         master: new Sprite(masterTexture),
         vfx: new Sprite(vfxTexture),
       };
-      const scene = new ChestAttractionPixi(host, app, sprites);
+      const scene = new ChestAttractionPixi(host, app, sprites, renderOptions);
       host.appendChild(app.canvas);
       return scene;
     } catch (error) {
@@ -185,7 +192,9 @@ export class ChestAttractionPixi {
     const rect = this.host.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     this.app.renderer.resize(rect.width, rect.height, this.app.renderer.resolution);
-    const fit = getChestContainTransform(rect.width, rect.height);
+    const fit = this.renderOptions.fitMode === 'closed-alpha'
+      ? getChestClosedAlphaTransform(rect.width, rect.height, this.renderOptions.closedAlphaWidth)
+      : getChestContainTransform(rect.width, rect.height);
     this.root.scale.set(fit.scale);
     this.root.position.set(fit.x, fit.y);
   }

@@ -12,7 +12,10 @@ export function TreasureAttraction() {
     if (!element) return;
     let disposed = false;
     let scene: ChestAttractionPixi | undefined;
-    void import('./chestAttractionPixi').then(({ ChestAttractionPixi }) => ChestAttractionPixi.create(element)).then(created => {
+    void import('./chestAttractionPixi').then(({ ChestAttractionPixi }) => ChestAttractionPixi.create(element, {
+      fitMode: 'closed-alpha',
+      closedAlphaWidth: 158,
+    })).then(created => {
       if (disposed) { created.destroy(); return; }
       scene = created;
       created.setPose('closed');

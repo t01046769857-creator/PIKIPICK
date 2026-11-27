@@ -3,6 +3,7 @@ import {
   CHEST_ARTBOARD,
   CHEST_LAYOUT,
   getChestDrawOrder,
+  getChestClosedAlphaTransform,
   getChestContainTransform,
   getOpenLidHingeWorldPoint,
 } from './chestAttractionGeometry';
@@ -24,6 +25,21 @@ describe('ChestAttractionLab geometry', () => {
       expect(CHEST_LAYOUT.frame.height * fit.scale).toBeLessThanOrEqual(height);
     }
     expect(CHEST_ARTBOARD).toEqual({ width: 1254, height: 1254 });
+  });
+
+  it('centers the closed alpha bounds and grounds them in the dashboard art slot', () => {
+    const fit = getChestClosedAlphaTransform(175, 132, 158);
+    const bounds = CHEST_LAYOUT.closedAlphaBounds;
+    const left = fit.x + bounds.x * fit.scale;
+    const right = fit.x + (bounds.x + bounds.width) * fit.scale;
+    const bottom = fit.y + (bounds.y + bounds.height) * fit.scale;
+    expect(right - left).toBeCloseTo(158, 5);
+    expect((left + right) / 2).toBeCloseTo(87.5, 5);
+    expect(bottom).toBeCloseTo(132, 5);
+
+    const tablet = getChestClosedAlphaTransform(136, 104, 158);
+    expect(tablet.scale * bounds.width).toBeCloseTo(120, 5);
+    expect(tablet.y + (bounds.y + bounds.height) * tablet.scale).toBeCloseTo(104, 5);
   });
 
   it('uses pose-specific draw order so the closed lid seals the open body artwork', () => {

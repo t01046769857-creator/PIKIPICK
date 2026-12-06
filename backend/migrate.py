@@ -8,7 +8,7 @@ import sys
 from contextlib import nullcontext
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, MetaData, String, Table, func, inspect, select
+from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, MetaData, String, Table, func, inspect, select, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -33,6 +33,7 @@ journal = Table("schema_migrations", MetaData(),
 PRODUCTION_BOOTSTRAP_APPROVAL = "PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_APPROVED"
 PRODUCTION_BOOTSTRAP_TARGET = "PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_TARGET"
 PRODUCTION_BOOTSTRAP_CONFIRMATION = "PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_CONFIRMATION"
+PRODUCTION_BOOTSTRAP_RESUME = "PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_RESUME"
 _approved_bootstrap_target: str | None = None
 
 
@@ -50,13 +51,27 @@ def _production_bootstrap_is_approved(engine: Engine) -> bool:
     target = _bootstrap_target(engine)
     if _approved_bootstrap_target == target:
         return True
+    existing = set(inspect(engine).get_table_names())
+    known = {journal.name}
+    for metadata in (Base.metadata, TeacherBase.metadata, InstitutionBase.metadata,
+                     ManagerHomeBase.metadata, RewardBase.metadata):
+        known.update(metadata.tables)
+    seed_tables = {journal.name, 'activities', 'activity_versions',
+                   'badge_definitions', 'theme_unlock_rules'}
+    safe_resume = False
+    if existing and os.getenv(PRODUCTION_BOOTSTRAP_RESUME) == '1' and existing <= known:
+        with engine.connect() as connection:
+            safe_resume = all(
+                not connection.execute(text(f"SELECT 1 FROM {table} LIMIT 1")).first()
+                for table in existing - seed_tables
+            )
     if (os.getenv('PIKIPICK_ENV', '').strip().lower() != 'production'
             or os.getenv('DB_TARGET_ENV', '').strip().lower() != 'production'
             or os.getenv(PRODUCTION_BOOTSTRAP_APPROVAL) != '1'
             or os.getenv(PRODUCTION_BOOTSTRAP_CONFIRMATION) != 'CREATE_EMPTY_PIKIPICK_PRODUCTION_DB'
             or os.getenv(PRODUCTION_BOOTSTRAP_TARGET) != target
             or (engine.url.database or '').strip() != 'pikipick'
-            or inspect(engine).get_table_names()):
+            or (existing and not safe_resume)):
         return False
     _approved_bootstrap_target = target
     return True

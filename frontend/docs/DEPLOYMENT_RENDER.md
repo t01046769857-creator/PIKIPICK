@@ -67,4 +67,4 @@ RAG PDF와 `data/rag_store` 색인은 Docker 이미지에 넣지 않는다. 누�
 
 운영 DB에는 개발 DB 사용자 기록을 복제하지 않는다. 운영 인스턴스·호스트·DB명·인스턴스 prefix를 읽기 확인한 뒤, 별도 최소권한 애플리케이션 계정과 구축용 계정을 사용한다. 마이그레이션 및 승인된 시드의 실제 운영 DB 쓰기는 대상과 실행 SQL을 사전 보고하고 별도 승인을 받은 뒤 수행한다.
 
-기본적으로 production 프로필의 마이그레이션·시드는 차단된다. 최초 구축은 `pikipick` 빈 DB, 정확한 대상 fingerprint, `PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_APPROVED=1`, `PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_CONFIRMATION=CREATE_EMPTY_PIKIPICK_PRODUCTION_DB`가 같은 일회성 프로세스에 있을 때만 허용된다. Render 런타임에는 이 승인 변수를 등록하지 않는다.
+기본적으로 production 프로필의 마이그레이션·시드는 차단된다. 최초 구축은 `pikipick` 빈 DB, 정확한 대상 fingerprint, `PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_APPROVED=1`, `PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_CONFIRMATION=CREATE_EMPTY_PIKIPICK_PRODUCTION_DB`가 같은 일회성 프로세스에 있을 때만 허용된다. DDL만 적용된 중단 상태를 재개할 때도 `PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_RESUME=1`과 사용자 데이터 0건 검사를 함께 통과해야 한다. Render 런타임에는 이 승인 변수를 등록하지 않는다.

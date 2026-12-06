@@ -30,9 +30,36 @@ journal = Table("schema_migrations", MetaData(),
                 Column("schema_hash", String(64), nullable=False),
                 Column("applied_at", DateTime, nullable=False))
 
+PRODUCTION_BOOTSTRAP_APPROVAL = "PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_APPROVED"
+PRODUCTION_BOOTSTRAP_TARGET = "PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_TARGET"
+PRODUCTION_BOOTSTRAP_CONFIRMATION = "PIKIPICK_INITIAL_PRODUCTION_BOOTSTRAP_CONFIRMATION"
+_approved_bootstrap_target: str | None = None
+
 
 class SchemaConflict(Exception):
     pass
+
+
+def _bootstrap_target(engine: Engine) -> str:
+    return f"{(engine.url.host or '').rstrip('.').lower()}:{engine.url.port or ''}/{engine.url.database or ''}/{engine.url.username or ''}"
+
+
+def _production_bootstrap_is_approved(engine: Engine) -> bool:
+    """Allow one explicit, empty-database bootstrap in this process only."""
+    global _approved_bootstrap_target
+    target = _bootstrap_target(engine)
+    if _approved_bootstrap_target == target:
+        return True
+    if (os.getenv('PIKIPICK_ENV', '').strip().lower() != 'production'
+            or os.getenv('DB_TARGET_ENV', '').strip().lower() != 'production'
+            or os.getenv(PRODUCTION_BOOTSTRAP_APPROVAL) != '1'
+            or os.getenv(PRODUCTION_BOOTSTRAP_CONFIRMATION) != 'CREATE_EMPTY_PIKIPICK_PRODUCTION_DB'
+            or os.getenv(PRODUCTION_BOOTSTRAP_TARGET) != target
+            or (engine.url.database or '').strip() != 'pikipick'
+            or inspect(engine).get_table_names()):
+        return False
+    _approved_bootstrap_target = target
+    return True
 
 
 def refuse_production_mutation(engine: Engine):
@@ -40,6 +67,8 @@ def refuse_production_mutation(engine: Engine):
     profile = os.getenv('PIKIPICK_ENV', '').strip().lower()
     if (profile == 'production' or getattr(engine, '_pikipick_profile', None) == 'production'
             or os.getenv('DB_TARGET_ENV', '').strip().lower() == 'production'):
+        if _production_bootstrap_is_approved(engine):
+            return
         raise ConfigurationError('Production migration and seed operations are disabled')
     if profile == 'test' or getattr(engine, '_pikipick_profile', None) == 'test':
         if profile != 'test' or os.getenv('PIKIPICK_TEST_ALLOW_MIGRATIONS') != '1':
@@ -484,7 +513,9 @@ def main():
     parser.add_argument("--activate-themes", action="store_true", help="activate the explicitly approved theme policy")
     parser.add_argument("--activate-expression", action="store_true", help="activate the expression activity session contract")
     args = parser.parse_args()
-    if args.command in {'apply', 'seed-rewards'} and os.getenv('PIKIPICK_ENV', '').strip().lower() == 'production':
+    if (args.command in {'apply', 'seed-rewards'}
+            and os.getenv('PIKIPICK_ENV', '').strip().lower() == 'production'
+            and os.getenv(PRODUCTION_BOOTSTRAP_APPROVAL) != '1'):
         print('PRODUCTION_WRITE_BLOCKED: migration and seed commands are disabled')
         return 2
     # Validate every approval-dependent argument before DB connection, DDL, or writes.

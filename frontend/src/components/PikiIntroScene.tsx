@@ -180,6 +180,7 @@ export function PikiIntroScene({ onBegin, soundEnabled, navigation }: PikiIntroS
 
       <footer className="intro-footer">
         <p>{soundEnabled ? '브라우저 음성으로 피키가 말을 걸어요.' : '소리를 켜면 피키의 인사를 들을 수 있어요.'}</p>
+        <a className="intro-teacher-demo-link" href="/teacher/demo/child">교사 화면 체험</a>
       </footer>
     </main>
   );

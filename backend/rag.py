@@ -95,50 +95,53 @@ class NuriRagService:
                 "llm_ready": bool(self.settings.llm_api_key and self.settings.llm_model)}
 
     def index_documents(self):
-        missing = [item.path.name for item in DOCUMENTS if not (self.pdf_dir / item.path).is_file()]
-        if missing:
-            raise RagError("rag_pdf_missing", "Missing required Nuri curriculum PDFs: " + ", ".join(missing))
-        splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150,
-                                                   separators=["\n\n", "\n", ". ", " ", ""])
-        chunks: list[dict[str, Any]] = []
-        documents = []
-        for source in DOCUMENTS:
-            path = self.pdf_dir / source.path
-            sha256 = self._sha256(path)
-            pdf = pymupdf.open(path)
-            missing_pages = []
-            unusable_text_pages = []
-            for page_index, page in enumerate(pdf):
-                text = "\n".join(line.strip() for line in page.get_text("text").splitlines() if line.strip())
-                if not text:
-                    missing_pages.append(page_index + 1)
-                    continue
-                if not self._has_usable_korean_text(text):
-                    unusable_text_pages.append(page_index + 1)
-                    continue
-                for ordinal, part in enumerate(splitter.split_text(text)):
-                    chunk_id = f"{source.document_id}:p{page_index + 1}:c{ordinal + 1}"
-                    chunks.append({"chunk_id": chunk_id, "text": part, "document_id": source.document_id,
-                                   "document_title": source.document_title, "document_type": source.document_type,
-                                   "original_filename": source.path.name, "file_sha256": sha256,
-                                   "pdf_page_index": page_index, "pdf_page_number": page_index + 1,
-                                   "printed_page_label": None, "chapter": None, "section": None,
-                                   "curriculum_area": None, "content_category": None, "content_item": None})
-            documents.append({"document_id": source.document_id, "document_title": source.document_title,
-                              "document_type": source.document_type, "original_filename": source.path.name,
-                              "file_sha256": sha256, "page_count": len(pdf), "text_missing_pages": missing_pages,
-                              "text_unusable_pages": unusable_text_pages})
-            pdf.close()
-        if not chunks:
-            manifest = {"schema_version": 1, "status": "text_unusable", "embedding_model": self.embedder.model_name,
-                        "chunk_count": 0, "documents": documents,
-                        "message": "PDF text extraction did not produce usable Korean text; OCR or source PDF text restoration is required."}
-            self.store_dir.mkdir(parents=True, exist_ok=True)
-            self.manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-            raise RagError("rag_pdf_text_unusable", "PDF text extraction did not produce usable Korean text")
-        vectors = self.embedder.embed([chunk["text"] for chunk in chunks])
-        index = faiss.IndexFlatIP(self.embedder.dimension)
-        index.add(vectors)
+        try:
+            missing = [item.path.name for item in DOCUMENTS if not (self.pdf_dir / item.path).is_file()]
+            if missing:
+                raise RagError("rag_pdf_missing", "Missing required Nuri curriculum PDFs: " + ", ".join(missing))
+            splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150,
+                                                       separators=["\n\n", "\n", ". ", " ", ""])
+            chunks: list[dict[str, Any]] = []
+            documents = []
+            for source in DOCUMENTS:
+                path = self.pdf_dir / source.path
+                sha256 = self._sha256(path)
+                pdf = pymupdf.open(path)
+                missing_pages = []
+                unusable_text_pages = []
+                for page_index, page in enumerate(pdf):
+                    text = "\n".join(line.strip() for line in page.get_text("text").splitlines() if line.strip())
+                    if not text:
+                        missing_pages.append(page_index + 1)
+                        continue
+                    if not self._has_usable_korean_text(text):
+                        unusable_text_pages.append(page_index + 1)
+                        continue
+                    for ordinal, part in enumerate(splitter.split_text(text)):
+                        chunk_id = f"{source.document_id}:p{page_index + 1}:c{ordinal + 1}"
+                        chunks.append({"chunk_id": chunk_id, "text": part, "document_id": source.document_id,
+                                       "document_title": source.document_title, "document_type": source.document_type,
+                                       "original_filename": source.path.name, "file_sha256": sha256,
+                                       "pdf_page_index": page_index, "pdf_page_number": page_index + 1,
+                                       "printed_page_label": None, "chapter": None, "section": None,
+                                       "curriculum_area": None, "content_category": None, "content_item": None})
+                documents.append({"document_id": source.document_id, "document_title": source.document_title,
+                                  "document_type": source.document_type, "original_filename": source.path.name,
+                                  "file_sha256": sha256, "page_count": len(pdf), "text_missing_pages": missing_pages,
+                                  "text_unusable_pages": unusable_text_pages})
+                pdf.close()
+            if not chunks:
+                manifest = {"schema_version": 1, "status": "text_unusable", "embedding_model": self.embedder.model_name,
+                            "chunk_count": 0, "documents": documents,
+                            "message": "PDF text extraction did not produce usable Korean text; OCR or source PDF text restoration is required."}
+                self.store_dir.mkdir(parents=True, exist_ok=True)
+                self.manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                raise RagError("rag_pdf_text_unusable", "PDF text extraction did not produce usable Korean text")
+            vectors = self.embedder.embed([chunk["text"] for chunk in chunks])
+            index = faiss.IndexFlatIP(self.embedder.dimension)
+            index.add(vectors)
+        except MemoryError:
+            raise RagError("rag_memory_unavailable", "RAG indexing is unavailable within the service memory limit") from None
         self.store_dir.mkdir(parents=True, exist_ok=True)
         faiss.write_index(index, str(self.index_path))
         self.chunks_path.write_text(json.dumps(chunks, ensure_ascii=False), encoding="utf-8")
@@ -180,8 +183,13 @@ class NuriRagService:
         if self._index is None or self._chunks is None:
             if not self.index_path.is_file() or not self.chunks_path.is_file():
                 raise RagError("rag_not_indexed", "Nuri curriculum PDFs have not been indexed")
-            self._index = faiss.read_index(str(self.index_path))
-            self._chunks = json.loads(self.chunks_path.read_text(encoding="utf-8"))
+            try:
+                self._index = faiss.read_index(str(self.index_path))
+                self._chunks = json.loads(self.chunks_path.read_text(encoding="utf-8"))
+            except MemoryError:
+                self._index = None
+                self._chunks = None
+                raise RagError("rag_memory_unavailable", "RAG search is unavailable within the service memory limit") from None
         return self._index, self._chunks
 
     def _read_manifest(self):

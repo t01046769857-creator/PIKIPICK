@@ -1,0 +1,43 @@
+.git
+.git/**
+.github
+
+# Secrets and local environment configuration
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.local.example
+!**/.env.development.example
+!**/.env.production.example
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+backend/certs/
+
+# Local runtimes, caches, backups, and review output
+**/node_modules/
+**/__pycache__/
+**/.pytest_cache/
+**/.venv/
+**/venv/
+backups/
+repair-backup/
+.tmp/
+.tmp*/
+frontend/test-results/
+frontend/dist/
+frontend/dist-*/
+frontend/artifacts/
+frontend/.chrome-terrain/
+
+# RAG source PDFs and generated indexes are restored separately when needed.
+data/
+
+# Development-only files not needed in the runtime image
+frontend/docs/
+frontend/e2e/
+frontend/*.png
+backend/tests/
+backend/docs/
+backend/docs_*.md

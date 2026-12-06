@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import logging
+from pathlib import Path
 import secrets
 import time
 from collections import defaultdict, deque
@@ -11,7 +12,7 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -34,6 +35,8 @@ from .schemas import EventCreate, InstitutionPlayLeaseCreate, RagPlayAnalysis, R
 from .settings import ConfigurationError, Settings
 
 logger = logging.getLogger("pikipick.api")
+
+FRONTEND_DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 
 def timestamp(value: datetime | None):
@@ -839,6 +842,42 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
             raise HTTPException(409, "Theme is not unlocked for this player")
         db.commit()
         return reward_snapshot(db, session.player_id)
+
+    @application.middleware("http")
+    async def frontend_fallback(request: Request, call_next):
+        """Serve built assets and preserve SPA routes after API routing.
+
+        This is response middleware instead of a catch-all route so routes
+        added by isolated test fixtures or future integrations remain visible.
+        API and health paths deliberately remain API-only.
+        """
+        response = await call_next(request)
+        if response.status_code != 404 or request.method not in {"GET", "HEAD"}:
+            return response
+        path = request.url.path
+        if path == "/api" or path.startswith("/api/") or path == "/health" or path.startswith("/health/"):
+            return response
+
+        frontend_index = FRONTEND_DIST_DIR / "index.html"
+        if not frontend_index.is_file():
+            return response
+        normalized = path.strip("/")
+        if not normalized:
+            return FileResponse(frontend_index)
+
+        frontend_root = FRONTEND_DIST_DIR.resolve()
+        candidate = (FRONTEND_DIST_DIR / normalized).resolve()
+        try:
+            candidate.relative_to(frontend_root)
+        except ValueError:
+            return response
+        if candidate.is_file():
+            return FileResponse(candidate)
+        # A path with an extension is an asset request, not client-side
+        # navigation. Keep missing assets as honest 404 responses.
+        if Path(normalized).suffix:
+            return response
+        return FileResponse(frontend_index)
 
     return application
 

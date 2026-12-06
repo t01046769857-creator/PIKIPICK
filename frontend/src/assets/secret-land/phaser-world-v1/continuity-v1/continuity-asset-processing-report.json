@@ -1,0 +1,442 @@
+{
+  "world": [
+    14554,
+    1200
+  ],
+  "background_panels": [
+    {
+      "source": "world-backdrop-01-sprout-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-01-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        0,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 0,
+      "runtime_bytes": 506284
+    },
+    {
+      "source": "world-backdrop-02-sprout-spring-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-02-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        1579,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 410224
+    },
+    {
+      "source": "world-backdrop-03-spring-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-03-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        3158,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 590620
+    },
+    {
+      "source": "world-backdrop-04-spring-bridge-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-04-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        4738,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 517310
+    },
+    {
+      "source": "world-backdrop-05-bridge-cloud-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-05-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        6317,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 540890
+    },
+    {
+      "source": "world-backdrop-06-cloud-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-06-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        7896,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 628582
+    },
+    {
+      "source": "world-backdrop-07-cloud-gate-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-07-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        9476,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 552834
+    },
+    {
+      "source": "world-backdrop-08-twilight-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-08-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        11055,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 608542
+    },
+    {
+      "source": "world-backdrop-09-starlight-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\world-backdrop-09-runtime-v1.webp",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "runtime_size": [
+        1920,
+        1280
+      ],
+      "world_rect": [
+        12634,
+        -40,
+        1920,
+        1280
+      ],
+      "blend_in_world_px": 341,
+      "runtime_bytes": 583194
+    }
+  ],
+  "edge_blended_foreground": [
+    {
+      "key": "terrain-sprout",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\world-environment-v1\\sprout-path-foreground-cluster-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\terrain-sprout-edgeblend-v1.png",
+      "source_size": [
+        2172,
+        724
+      ],
+      "world_rect": [
+        0,
+        520,
+        1738,
+        580
+      ],
+      "left_fade_world_px": 0,
+      "right_fade_world_px": 227,
+      "vertical_edge_fade_world_px": {
+        "top": 0,
+        "bottom": 0
+      },
+      "source_fade_px": [
+        0,
+        284,
+        0,
+        0
+      ],
+      "runtime_bytes": 1945246
+    },
+    {
+      "key": "connector-sprout-spring",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\phaser-world-v1\\path-connector-sprout-to-spring-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\connector-sprout-spring-edgeblend-v1.png",
+      "source_size": [
+        2172,
+        724
+      ],
+      "world_rect": [
+        1500,
+        300,
+        2172,
+        724
+      ],
+      "left_fade_world_px": 227,
+      "right_fade_world_px": 122,
+      "vertical_edge_fade_world_px": {
+        "top": 52,
+        "bottom": 118
+      },
+      "source_fade_px": [
+        227,
+        122,
+        52,
+        118
+      ],
+      "runtime_bytes": 1512138
+    },
+    {
+      "key": "terrain-spring",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\world-environment-v1\\magic-spring-waterbank-cluster-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\terrain-spring-edgeblend-v1.png",
+      "source_size": [
+        1752,
+        897
+      ],
+      "world_rect": [
+        3550,
+        140,
+        1500,
+        768
+      ],
+      "left_fade_world_px": 122,
+      "right_fade_world_px": 180,
+      "vertical_edge_fade_world_px": {
+        "top": 0,
+        "bottom": 0
+      },
+      "source_fade_px": [
+        142,
+        210,
+        0,
+        0
+      ],
+      "runtime_bytes": 2276698
+    },
+    {
+      "key": "connector-spring-bridge",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\phaser-world-v1\\path-connector-spring-to-bridge-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\connector-spring-bridge-edgeblend-v1.png",
+      "source_size": [
+        2172,
+        724
+      ],
+      "world_rect": [
+        4870,
+        300,
+        2172,
+        724
+      ],
+      "left_fade_world_px": 180,
+      "right_fade_world_px": 182,
+      "vertical_edge_fade_world_px": {
+        "top": 52,
+        "bottom": 118
+      },
+      "source_fade_px": [
+        180,
+        182,
+        52,
+        118
+      ],
+      "runtime_bytes": 1887176
+    },
+    {
+      "key": "terrain-bridge",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\world-environment-v1\\rainbow-bridge-approach-cluster-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\terrain-bridge-edgeblend-v1.png",
+      "source_size": [
+        1774,
+        887
+      ],
+      "world_rect": [
+        6860,
+        240,
+        1508,
+        754
+      ],
+      "left_fade_world_px": 182,
+      "right_fade_world_px": 163,
+      "vertical_edge_fade_world_px": {
+        "top": 0,
+        "bottom": 0
+      },
+      "source_fade_px": [
+        214,
+        192,
+        0,
+        0
+      ],
+      "runtime_bytes": 1839611
+    },
+    {
+      "key": "connector-bridge-cloud",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\phaser-world-v1\\path-connector-bridge-to-cloud-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\connector-bridge-cloud-edgeblend-v1.png",
+      "source_size": [
+        2172,
+        724
+      ],
+      "world_rect": [
+        8190,
+        230,
+        2172,
+        724
+      ],
+      "left_fade_world_px": 163,
+      "right_fade_world_px": 162,
+      "vertical_edge_fade_world_px": {
+        "top": 52,
+        "bottom": 118
+      },
+      "source_fade_px": [
+        163,
+        162,
+        52,
+        118
+      ],
+      "runtime_bytes": 2693962
+    },
+    {
+      "key": "terrain-cloud",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\world-environment-v1\\cloud-castle-approach-cluster-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\terrain-cloud-edgeblend-v1.png",
+      "source_size": [
+        1536,
+        1024
+      ],
+      "world_rect": [
+        10200,
+        20,
+        1250,
+        833
+      ],
+      "left_fade_world_px": 162,
+      "right_fade_world_px": 192,
+      "vertical_edge_fade_world_px": {
+        "top": 0,
+        "bottom": 0
+      },
+      "source_fade_px": [
+        199,
+        236,
+        0,
+        0
+      ],
+      "runtime_bytes": 2054427
+    },
+    {
+      "key": "connector-cloud-starlight",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\phaser-world-v1\\path-connector-cloud-to-starlight-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\connector-cloud-starlight-edgeblend-v1.png",
+      "source_size": [
+        2172,
+        724
+      ],
+      "world_rect": [
+        11250,
+        190,
+        2172,
+        724
+      ],
+      "left_fade_world_px": 192,
+      "right_fade_world_px": 172,
+      "vertical_edge_fade_world_px": {
+        "top": 52,
+        "bottom": 118
+      },
+      "source_fade_px": [
+        192,
+        172,
+        52,
+        118
+      ],
+      "runtime_bytes": 1841123
+    },
+    {
+      "key": "terrain-starlight",
+      "source": "C:\\Users\\mbc\\Desktop\\PIKIPICK\\frontend\\src\\assets\\secret-land\\world-environment-v1\\starlight-gate-approach-cluster-v1.png",
+      "runtime": "frontend\\src\\assets\\secret-land\\phaser-world-v1\\continuity-v1\\terrain-starlight-edgeblend-v1.png",
+      "source_size": [
+        1672,
+        941
+      ],
+      "world_rect": [
+        13250,
+        70,
+        1304,
+        734
+      ],
+      "left_fade_world_px": 172,
+      "right_fade_world_px": 0,
+      "vertical_edge_fade_world_px": {
+        "top": 0,
+        "bottom": 0
+      },
+      "source_fade_px": [
+        221,
+        0,
+        0,
+        0
+      ],
+      "runtime_bytes": 1904434
+    }
+  ]
+}

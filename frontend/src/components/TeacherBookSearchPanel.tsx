@@ -1,9 +1,10 @@
 import { FormEvent, useState } from 'react';
+import { apiBase } from '../apiBase';
 import './TeacherBookSearchPanel.css';
 
 type Book = { title: string; authors?: string; publisher?: string; isbn?: string; cover_url?: string; source?: string };
 type SearchResponse = { items?: Book[] };
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
+const API_BASE_URL = apiBase;
 
 export function TeacherBookSearchPanel() {
   const [keyword, setKeyword] = useState('규칙');

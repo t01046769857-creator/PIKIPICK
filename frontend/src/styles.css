@@ -338,6 +338,17 @@ p { line-height: 1.6; }
 
 /* 게임 레이아웃 규칙: 인트로 이후 모든 화면은 하나의 반응형 그리드를 사용한다. */
 .app-shell--game-flow .game-header-tools { display: flex; min-width: 0; align-items: center; justify-self: end; gap: 8px; }
+.app-shell--imagination { display: flex; width: min(100% - 32px, 1240px); height: 100svh; min-height: 0; flex-direction: column; padding: clamp(12px, 2vh, 22px) 0; overflow: hidden; }
+.app-shell--imagination .topbar { flex: 0 0 auto; align-items: center; margin-bottom: clamp(8px, 1.2vh, 14px); }
+.app-shell--imagination .app-brand { display: flex; align-items: center; gap: clamp(8px, 1.2vw, 18px); }
+.app-shell--imagination .brand-logo { width: clamp(112px, 13vw, 160px); }
+.imagination-header-title { min-width: 0; color: #4c3c34; }
+.imagination-header-title h1 { margin: 0; font-size: clamp(1.05rem, 1.8vw, 1.5rem); line-height: 1.15; white-space: nowrap; }
+.imagination-header-title p { margin: 2px 0 0; color: #75695c; font-size: .72rem; line-height: 1.2; }
+.app-shell--imagination .game-header-tools { align-items: center; }
+.app-shell--game-flow.app-shell--imagination .play-card--imagination:not(.play-card--game):not(.play-card--secret-land) { display: flex; width: 100%; min-height: 0; height: 100%; flex: 1 1 auto; align-items: stretch; justify-content: stretch; padding: clamp(10px, 1.5vh, 16px) clamp(10px, 1.5vw, 20px); overflow: hidden; }
+.app-shell--imagination .creative-studio--menu { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; }
+.app-shell--imagination .creative-studio__activity-grid { height: 100%; min-height: 0; }
 .app-shell--game-flow .stars { min-width: 176px; max-width: 100%; }
 .app-shell--game-flow .play-card:not(.play-card--game):not(.play-card--secret-land) { min-height: min(620px, calc(100svh - 150px)); padding: clamp(22px, 4vw, 36px) clamp(14px, 3vw, 28px); }
 .app-shell--game .play-card--game { min-height: min(640px, calc(100svh - 132px)); height: auto; padding: clamp(10px, 2vw, 22px); overflow: visible; }
@@ -360,6 +371,16 @@ p { line-height: 1.6; }
 .record-confirm { position: fixed; top: 50%; right: auto; bottom: auto; left: 50%; width: min(360px, calc(100vw - 32px)); transform: translate(-50%, -50%); }
 @keyframes choice-beat { 0%, 70%, 100% { transform: translateY(0); } 14% { transform: translateY(-5px); } 28% { transform: translateY(0); } }
 @media (max-width: 640px) {
+  .app-shell--imagination { width: calc(100% - 20px); height: auto; min-height: 100svh; padding: 12px 0 16px; overflow: visible; }
+  .app-shell--imagination .topbar { gap: 6px; margin-bottom: 8px; }
+  .app-shell--imagination .app-brand { gap: 6px; }
+  .app-shell--imagination .brand-logo { width: clamp(76px, 22vw, 112px); }
+  .imagination-header-title h1 { font-size: clamp(.88rem, 3.8vw, 1.1rem); }
+  .imagination-header-title p { font-size: .62rem; }
+  .app-shell--game-flow.app-shell--imagination .play-card--imagination:not(.play-card--game):not(.play-card--secret-land) { height: auto; flex: 0 0 auto; padding: 10px 8px; overflow: visible; }
+  .app-shell--imagination .creative-studio--menu { height: auto; grid-template-rows: auto auto auto; }
+  .app-shell--imagination .creative-studio__activity-grid { height: auto; grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  .app-shell--imagination .creative-activity-card { aspect-ratio: 1400 / 1560; }
   .app-shell--game-flow .game-header-tools { gap: 5px; }
   .app-shell--game-flow .stars { min-width: 132px; padding: 5px 6px; border-radius: 14px; }
   .app-shell--game-flow .star { font-size: 1.2rem; }

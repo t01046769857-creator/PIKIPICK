@@ -3,6 +3,7 @@ import { PikiCharacter } from './components/PikiCharacter';
 import { PikiIntroScene } from './components/PikiIntroScene';
 import { SuccessStars } from './components/SuccessStars';
 import { BrandLogo } from './components/BrandLogo';
+import { GameBadgeNotice } from './components/GameBadgeNotice';
 import { GameRulePractice } from './components/GameRulePractice';
 import { PikiOpponent } from './components/PikiOpponent';
 import { PikiHand } from './components/PikiHand';
@@ -49,6 +50,7 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
   });
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [imaginationMenuActive, setImaginationMenuActive] = useState(initialPhase === 'IMAGINATION_EXPRESSION');
   const [comingSoonActivity, setComingSoonActivity] = useState<ActivityItem | null>(null);
   const [selectedSecretBadge, setSelectedSecretBadge] = useState<SecretBadge | null>(null);
   const navigationHistory = useRef<Pick<GameState, 'phase' | 'mode' | 'learningGameId' | 'opponent' | 'result'>[]>([]);
@@ -132,10 +134,12 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
     setConfirmingReset(false);
     setComingSoonActivity(null);
     setSelectedSecretBadge(null);
+    setImaginationMenuActive(action.type === 'OPEN_IMAGINATION_EXPRESSION');
     dispatch(action);
   };
   const goBack = () => {
     setConfirmingReset(false);
+    setImaginationMenuActive(false);
     const screen = navigationHistory.current.pop();
     if (screen) dispatch({ type: 'RESTORE_SCREEN', screen });
     else dispatch({ type: 'RESTART' });
@@ -156,17 +160,21 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
 
   const learningGameId: LearningGameId = state.learningGameId ?? readLastLearningGame() ?? 'MUK_JJI_PPA';
 
-  return <main className={`app-shell app-shell--game-flow ${gameScreen ? 'app-shell--game' : ''}`}>
-    <header className="topbar">
-      <div className="app-brand"><BrandLogo /><h1>{state.phase === 'SECRET_LAND' || state.phase === 'BADGE_COLLECTION' ? '피키픽 비밀나라' : state.phase === 'IMAGINATION_EXPRESSION' ? '상상표현놀이' : state.phase === 'ACTIVITY_SELECT' ? '피키픽 놀이마을' : state.phase === 'LEARNING_PLAY' ? '함께 배우는 놀이' : '피키와 가위바위보'}</h1></div>
+  const isImaginationMenu = state.phase === 'IMAGINATION_EXPRESSION' && imaginationMenuActive;
+
+  return <main className={`app-shell app-shell--game-flow ${gameScreen ? 'app-shell--game' : ''} ${state.phase === 'SECRET_LAND' ? 'app-shell--secret-land' : ''} ${isImaginationMenu ? 'app-shell--imagination' : ''}`}>
+    {(gameScreen || state.phase === 'LEARNING_PLAY' || state.phase === 'IMAGINATION_EXPRESSION') && <GameBadgeNotice />}
+    <header className={`topbar ${state.phase === 'BADGE_COLLECTION' ? 'topbar--badge-collection' : ''}`}>
+      <div className="app-brand"><BrandLogo />{state.phase === 'SECRET_LAND' ? <div className="secret-land-header-title"><h1>피키픽 비밀나라</h1><p>다섯 테마 탐험길</p></div> : isImaginationMenu ? <div className="imagination-header-title"><h1>상상표현놀이</h1><p>고르고, 만들고, 마음껏 표현해요</p></div> : <h1>{state.phase === 'BADGE_COLLECTION' ? '피키픽 비밀나라' : state.phase === 'IMAGINATION_EXPRESSION' ? '상상표현놀이' : state.phase === 'ACTIVITY_SELECT' ? '피키픽 놀이마을' : state.phase === 'LEARNING_PLAY' ? '함께 배우는 놀이' : '피키와 가위바위보'}</h1>}</div>
       <div className="game-header-tools">
-        {state.phase !== 'MODE_SELECT' && state.phase !== 'SECRET_LAND' && state.phase !== 'BADGE_COLLECTION' && <SuccessStars count={state.successCount} partyCount={state.partyCount} roundId={state.roundId} celebrating={partyMoment} />}
+        {state.phase !== 'MODE_SELECT' && state.phase !== 'SECRET_LAND' && state.phase !== 'BADGE_COLLECTION' && !isImaginationMenu && <SuccessStars count={state.successCount} partyCount={state.partyCount} roundId={state.roundId} celebrating={partyMoment} />}
+        {(state.phase === 'BADGE_COLLECTION' || state.phase === 'SECRET_LAND' || isImaginationMenu) && <button type="button" className="story-round-button story-back-inline" aria-label="이전 화면" onClick={goBack}><StoryIcon name="back"/></button>}
         {navigation}
       </div>
     </header>
 
-    <div className={`story-back-row ${state.phase === 'BADGE_COLLECTION' ? 'story-back-row--badge-collection' : ''}`}><button type="button" className="story-round-button" aria-label="이전 화면" onClick={goBack}><StoryIcon name="back"/></button></div>
-    <section className={`play-card ${gameScreen ? 'play-card--game' : ''} ${state.phase === 'SECRET_LAND' || state.phase === 'BADGE_COLLECTION' ? 'play-card--secret-land' : ''}`}>
+    {state.phase !== 'BADGE_COLLECTION' && state.phase !== 'SECRET_LAND' && !isImaginationMenu && <div className="story-back-row"><button type="button" className="story-round-button" aria-label="이전 화면" onClick={goBack}><StoryIcon name="back"/></button></div>}
+    <section className={`play-card ${gameScreen ? 'play-card--game' : ''} ${state.phase === 'SECRET_LAND' || state.phase === 'BADGE_COLLECTION' ? 'play-card--secret-land' : ''} ${isImaginationMenu ? 'play-card--imagination' : ''}`}>
       {state.phase === 'RECORDS' && <div className="story-records">
         <StoryIcon name="stars"/><h2>내 별</h2>
         <dl><div><dt>모은 별</dt><dd>{state.successCount}</dd></div><div><dt>별 파티</dt><dd>{state.partyCount}</dd></div></dl>
@@ -194,7 +202,7 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
         else setComingSoonActivity(activity);
       }} />}
 
-      {state.phase === 'IMAGINATION_EXPRESSION' && <ImaginationExpressionPlay onBack={goBack} />}
+      {state.phase === 'IMAGINATION_EXPRESSION' && <ImaginationExpressionPlay onBack={goBack} onMenuStateChange={setImaginationMenuActive} />}
 
       {state.phase === 'LEARNING_PLAY' && <LearningGames gameId={learningGameId} onBack={goBack} />}
 
@@ -202,6 +210,7 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
         successCount={state.successCount}
         partyCount={state.partyCount}
         roundCount={state.roundId}
+        onBack={goBack}
         onBadges={() => navigate({ type: 'NAVIGATE', phase: 'BADGE_COLLECTION' })}
         onPlay={() => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })}
       />}

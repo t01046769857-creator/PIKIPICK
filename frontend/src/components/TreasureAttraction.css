@@ -1,4 +1,14 @@
 .treasure-attraction { display: block; position: relative; width: 100%; height: 132px; max-width: 175px; aspect-ratio: auto; overflow: visible; }
 .treasure-attraction canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .treasure-attraction__fallback { position: absolute; left: 0; top: 17.333%; width: 100%; height: auto; }
+.treasure-attraction .chest-attraction-lab__badge-popup { position: absolute; z-index: 8; top: -28%; left: 24%; width: 52%; aspect-ratio: 1; visibility: hidden; pointer-events: none; }
+.treasure-attraction .chest-attraction-lab__badge-popup img { position: relative; z-index: 2; display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 8px 8px #6b382e30); }
+.treasure-attraction .chest-attraction-lab__badge-halo { position: absolute; inset: 7%; border-radius: 50%; background: radial-gradient(circle, #514270d9 0%, #7052a5a8 45%, #9c82c658 62%, transparent 76%); opacity: 0; }
+.treasure-attraction .chest-attraction-lab__badge-orbit { position: absolute; inset: 5%; border: 2px solid #ffe5a5a0; border-radius: 50%; opacity: 0; pointer-events: none; }
+.treasure-attraction .chest-attraction-lab__badge-orbit.is-back { z-index: 1; clip-path: inset(0 0 50% 0); }
+.treasure-attraction .chest-attraction-lab__badge-orbit.is-front { z-index: 3; clip-path: inset(50% 0 0 0); }
+.treasure-attraction .chest-attraction-lab__badge-orbit i { position: absolute; width: 8%; aspect-ratio: 1; border-radius: 50%; background: #fff5cf; box-shadow: 0 0 8px 3px #ffd785b0; }
+.treasure-attraction .chest-attraction-lab__badge-orbit i:nth-child(1) { top: 8%; left: 14%; }
+.treasure-attraction .chest-attraction-lab__badge-orbit i:nth-child(2) { top: 46%; right: -4%; }
+.treasure-attraction .chest-attraction-lab__badge-orbit i:nth-child(3) { bottom: 5%; left: 24%; }
 @media (max-width: 600px) { .treasure-attraction { height: 118px; } }

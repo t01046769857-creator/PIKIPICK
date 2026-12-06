@@ -7,6 +7,9 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.local.example
+!.env.development.example
+!.env.production.example
 .ipynb_checkpoints/
 *.log
 *.csv

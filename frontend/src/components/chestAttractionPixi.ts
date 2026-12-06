@@ -24,6 +24,7 @@ export interface ChestLayerOptions {
 export interface ChestAttractionRenderOptions {
   fitMode?: 'contain' | 'closed-alpha';
   closedAlphaWidth?: number;
+  closedAlphaBottomInset?: number;
 }
 
 const DEFAULT_LAYERS: ChestLayerOptions = {
@@ -193,7 +194,7 @@ export class ChestAttractionPixi {
     if (rect.width <= 0 || rect.height <= 0) return;
     this.app.renderer.resize(rect.width, rect.height, this.app.renderer.resolution);
     const fit = this.renderOptions.fitMode === 'closed-alpha'
-      ? getChestClosedAlphaTransform(rect.width, rect.height, this.renderOptions.closedAlphaWidth)
+      ? getChestClosedAlphaTransform(rect.width, rect.height, this.renderOptions.closedAlphaWidth, this.renderOptions.closedAlphaBottomInset)
       : getChestContainTransform(rect.width, rect.height);
     this.root.scale.set(fit.scale);
     this.root.position.set(fit.x, fit.y);

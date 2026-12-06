@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiBase } from '../apiBase';
 import './TeacherRagPanel.css';
 
 type Result = { curriculum_matches: { reason: string; sources: { document_title: string; document_type: string; pdf_page_number: number; snippet: string }[] }[]; limitations: string[]; evidence_insufficient: boolean };
@@ -10,7 +11,7 @@ export function TeacherRagPanel() {
   const analyze = async () => {
     setStatus('loading'); setResult(null);
     try {
-      const response = await fetch('http://localhost:8000/api/rag/analyze-play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ observation }) });
+      const response = await fetch(`${apiBase}/api/rag/analyze-play`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ observation }) });
       if (!response.ok) throw new Error('unavailable');
       setResult(await response.json()); setStatus('idle');
     } catch { setStatus('unavailable'); }

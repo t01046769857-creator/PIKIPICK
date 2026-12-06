@@ -1,14 +1,11 @@
 
+import { apiBase } from '../../apiBase';
 import type { LearningGameId } from './types';
+import { readInstitutionPlay } from '../institutionPlay';
 
-const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL ||
-  'http://localhost:8000'
-).replace(/\/$/, '');
+const API_BASE = apiBase;
 
-// 백엔드 검증 완료 전에는 실제 전송하지 않는다.
 const ENABLED =
-  import.meta.env.DEV &&
   import.meta.env.VITE_LEARNING_API_RECORDING_ENABLED === 'true';
 
 const PLAYER_KEY = 'pikipick.api.player.v1';
@@ -32,7 +29,8 @@ interface LearningContract {
 }
 
 // LearningGameId 네 종류와 정확히 대응하는 타입
-const contracts: Record<LearningGameId, LearningContract> = {
+type RecordingGameId = LearningGameId | 'EXPRESSION';
+const contracts: Record<RecordingGameId, LearningContract> = {
   MUK_JJI_PPA: {
     slug: 'muk-jji-ppa',
     mode: 'ATTACK',
@@ -53,7 +51,20 @@ const contracts: Record<LearningGameId, LearningContract> = {
     mode: 'PATTERN',
     version: '1.0.0',
   },
+  EXPRESSION: {
+    slug: 'imagination-expression',
+    mode: 'CREATE',
+    version: '1.0.0',
+  },
 };
+
+export type CreativeActivityEventId =
+  | 'number-paint'
+  | 'shape-invention'
+  | 'mirror-drawing'
+  | 'pattern-workshop'
+  | 'magic-garden'
+  | 'block-workshop';
 
 export interface LearningAnswerRecord {
   problemId: string;
@@ -68,7 +79,7 @@ export interface LearningAnswerRecord {
 interface ApiEvent {
   client_event_id: string;
   sequence: number;
-  event_type: 'round_result' | 'session_ended';
+  event_type: 'round_result' | 'session_ended' | 'creative_activity_started' | 'creative_work_saved' | 'creative_work_completed';
   occurred_at: string;
   round_index?: number;
   success?: boolean;
@@ -78,7 +89,7 @@ interface ApiEvent {
 interface PendingJob {
   clientId: string;
   playerId: string;
-  gameId: LearningGameId;
+  gameId: RecordingGameId;
   token: string;
   serverId?: string;
   closed: boolean;
@@ -89,6 +100,7 @@ interface PendingJob {
 interface ApiResponse {
   id: string;
   client_event_id?: string;
+  reward_delta?: { awarded_badges?: string[]; unlocked_themes?: string[] };
 }
 
 export type LearningRecordingStatus =
@@ -109,12 +121,21 @@ export interface RewardSnapshot {
     category?: string;
     earned_at?: string | null;
   }>;
-  themes?: Array<{ theme_slug: string; unlocked: boolean; discovered_at?: string | null }>;
+  themes?: Array<{
+    theme_slug: string;
+    theme_name?: string;
+    theme_order?: number;
+    required_badges?: number | null;
+    is_active?: boolean;
+    unlocked: boolean;
+    unlocked_at?: string | null;
+    discovered_at?: string | null;
+  }>;
 }
 
-function isLearningGameId(
+function isRecordingGameId(
   value: unknown,
-): value is LearningGameId {
+): value is RecordingGameId {
   return (
     typeof value === 'string' &&
     Object.prototype.hasOwnProperty.call(contracts, value)
@@ -135,7 +156,10 @@ function isValidEvent(value: unknown): value is ApiEvent {
     (event.sequence ?? 0) > 0 &&
     (
       event.event_type === 'round_result' ||
-      event.event_type === 'session_ended'
+      event.event_type === 'session_ended' ||
+      event.event_type === 'creative_activity_started' ||
+      event.event_type === 'creative_work_saved' ||
+      event.event_type === 'creative_work_completed'
     ) &&
     typeof event.occurred_at === 'string' &&
     Number.isFinite(Date.parse(event.occurred_at)) &&
@@ -161,7 +185,7 @@ function isValidJob(value: unknown): value is PendingJob {
     uuidPattern.test(job.clientId) &&
     typeof job.playerId === 'string' &&
     uuidPattern.test(job.playerId) &&
-    isLearningGameId(job.gameId) &&
+    isRecordingGameId(job.gameId) &&
     typeof job.token === 'string' &&
     tokenPattern.test(job.token) &&
     (
@@ -257,6 +281,20 @@ function createEvent(
   return event;
 }
 
+function createCreativeEvent(
+  sequence: number,
+  eventType: Extract<ApiEvent['event_type'], `creative_${string}`>,
+  details: Record<string, unknown>,
+): ApiEvent {
+  return {
+    client_event_id: crypto.randomUUID(),
+    sequence,
+    event_type: eventType,
+    occurred_at: new Date().toISOString(),
+    details,
+  };
+}
+
 function totalPendingEvents(queue: PendingJob[]): number {
   return queue.reduce(
     (total, job) => total + job.events.length,
@@ -267,7 +305,7 @@ function totalPendingEvents(queue: PendingJob[]): number {
 class LearningRecordingService {
   private queue: PendingJob[] = [];
 
-  private active = new Map<LearningGameId, PendingJob>();
+  private active = new Map<RecordingGameId, PendingJob>();
 
   private inFlight: Promise<void> | undefined;
 
@@ -303,6 +341,29 @@ class LearningRecordingService {
 
   private persist(): boolean {
     return saveQueue(this.queue);
+  }
+
+  private getOrCreateJob(gameId: RecordingGameId): PendingJob | null {
+    const active = this.active.get(gameId);
+    if (active) return active;
+    let playerId: string | null = null;
+    try {
+      playerId = readInstitutionPlay()?.playerId ?? window.localStorage.getItem(PLAYER_KEY);
+    } catch {
+      this.warnOffline();
+      return null;
+    }
+    if (!playerId || !uuidPattern.test(playerId) || this.queue.length >= MAX_SESSIONS) {
+      this.warnOffline();
+      return null;
+    }
+    const job: PendingJob = {
+      clientId: crypto.randomUUID(), playerId, gameId, token: createToken(),
+      nextSequence: 1, closed: false, events: [],
+    };
+    this.queue.push(job);
+    this.active.set(gameId, job);
+    return job;
   }
 
   private finish(job: PendingJob): void {
@@ -361,45 +422,8 @@ class LearningRecordingService {
       return;
     }
 
-    let job = this.active.get(gameId);
-
-    if (!job) {
-      let playerId: string | null = null;
-
-      try {
-        playerId = window.localStorage.getItem(PLAYER_KEY);
-      } catch {
-        this.warnOffline();
-        return;
-      }
-
-      // UUID가 있다고 해서 실제 아동 신원이 검증된 것은 아님
-      if (!playerId || !uuidPattern.test(playerId)) {
-        console.warn(
-          '학습 놀이 기록용 player_id가 없습니다.',
-        );
-
-        return;
-      }
-
-      if (this.queue.length >= MAX_SESSIONS) {
-        this.warnOffline();
-        return;
-      }
-
-      job = {
-        clientId: crypto.randomUUID(),
-        playerId,
-        gameId,
-        token: createToken(),
-        nextSequence: 1,
-        closed: false,
-        events: [],
-      };
-
-      this.queue.push(job);
-      this.active.set(gameId, job);
-    }
+    const job = this.getOrCreateJob(gameId);
+    if (!job) return;
 
     // 같은 세션에서 대기 중인 동일 문제의 중복 전송 방지
     const duplicate = job.events.some(
@@ -433,10 +457,40 @@ class LearningRecordingService {
     void this.flush();
   }
 
+  /** Records coarse creation milestones only; pointer samples and artwork data stay local. */
+  public recordCreativeEvent(
+    eventType: 'creative_activity_started' | 'creative_work_saved' | 'creative_work_completed',
+    activityId: CreativeActivityEventId,
+    work?: { id: string; revision: number; status: 'draft' | 'completed'; contentCount: number },
+  ): void {
+    if (!ENABLED || typeof window === 'undefined') return;
+    if (!['number-paint', 'shape-invention', 'mirror-drawing', 'pattern-workshop', 'magic-garden', 'block-workshop'].includes(activityId)) return;
+    if (eventType === 'creative_activity_started' && work) return;
+    if (eventType !== 'creative_activity_started') {
+      if (!work || !/^[a-zA-Z0-9_-]{1,120}$/.test(work.id) || !Number.isSafeInteger(work.revision) || work.revision < 0 || !Number.isSafeInteger(work.contentCount) || work.contentCount < 0 || work.contentCount > 10000) return;
+      if (eventType === 'creative_work_completed' && work.status !== 'completed') return;
+    }
+    const job = this.getOrCreateJob('EXPRESSION');
+    if (!job || job.closed) return;
+    const details: Record<string, unknown> = eventType === 'creative_activity_started'
+      ? { activity_id: activityId }
+      : { activity_id: activityId, work_id: work!.id, revision: work!.revision, status: work!.status, content_count: work!.contentCount };
+    const duplicate = job.events.some(event =>
+      event.event_type === eventType &&
+      event.details.activity_id === details.activity_id &&
+      event.details.work_id === details.work_id &&
+      event.details.revision === details.revision,
+    );
+    if (duplicate || job.events.length >= MAX_EVENTS_PER_SESSION - 1 || totalPendingEvents(this.queue) >= MAX_TOTAL_EVENTS - 1) return;
+    job.events.push(createCreativeEvent(job.nextSequence++, eventType, details));
+    this.persist();
+    void this.flush();
+  }
+
   /**
    * 놀이 화면을 나갈 때 세션 종료.
    */
-  public close(gameId: LearningGameId): void {
+  public close(gameId: RecordingGameId): void {
     if (!ENABLED) {
       return;
     }
@@ -475,6 +529,7 @@ class LearningRecordingService {
       API_BASE + path,
       {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           ...(
@@ -513,11 +568,12 @@ class LearningRecordingService {
 
   /** Reads server-owned rewards using the capability token created for a play session. */
   public async readRewards(): Promise<RewardSnapshot | null> {
-    if (!ENABLED || typeof window === 'undefined') return null;
+    if (typeof window === 'undefined') return null;
     const job = this.latestServerSession();
     if (!job?.serverId) return null;
     try {
       const response = await fetch(`${API_BASE}/api/sessions/${job.serverId}/rewards`, {
+        credentials: 'include',
         headers: { Authorization: `Bearer ${job.token}` },
         signal: AbortSignal.timeout(8000),
       });
@@ -535,6 +591,7 @@ class LearningRecordingService {
     try {
       const response = await fetch(`${API_BASE}/api/sessions/${job.serverId}/themes/${encodeURIComponent(themeSlug)}/discover`, {
         method: 'POST',
+        credentials: 'include',
         headers: { Authorization: `Bearer ${job.token}` },
         signal: AbortSignal.timeout(8000),
       });
@@ -586,7 +643,16 @@ class LearningRecordingService {
   }
 
   private async sendPending(): Promise<void> {
+    const institution = readInstitutionPlay();
+    let guestPlayerId: string | undefined;
+    if (!institution) {
+      const guest = await fetch(`${API_BASE}/api/guest/session`, { credentials: 'include', signal: AbortSignal.timeout(8000) });
+      if (!guest.ok) throw new Error('Guest session unavailable');
+      guestPlayerId = (await guest.json() as { player_id?: string }).player_id;
+      if (!guestPlayerId || !uuidPattern.test(guestPlayerId)) throw new Error('Invalid guest session');
+    }
     for (const job of [...this.queue]) {
+      job.playerId = institution?.playerId ?? guestPlayerId!;
       const contract = contracts[job.gameId];
 
       if (!contract) {
@@ -596,6 +662,7 @@ class LearningRecordingService {
       }
 
       if (!job.serverId) {
+        const institution = readInstitutionPlay();
         const session = await this.post(
           '/api/sessions',
           {
@@ -604,6 +671,7 @@ class LearningRecordingService {
             client_session_id: job.clientId,
             player_id: job.playerId,
             session_token: job.token,
+            ...(institution?.playerId === job.playerId ? { institution_play_token: institution.token } : {}),
             mode: contract.mode,
             details: {},
           },
@@ -640,6 +708,20 @@ class LearningRecordingService {
           throw new Error(
             'Invalid event acknowledgement',
           );
+        }
+
+        const awarded = stored.reward_delta?.awarded_badges ?? [];
+        const unlocked = stored.reward_delta?.unlocked_themes ?? [];
+        if (awarded.length > 0 || unlocked.length > 0) {
+          const snapshot = await this.readRewards();
+          if (snapshot) {
+            window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
+            if (awarded.length > 0) {
+              window.dispatchEvent(new CustomEvent('pikipick:badge-earned', {
+                detail: { slugs: awarded, snapshot },
+              }));
+            }
+          }
         }
 
         job.events.shift();

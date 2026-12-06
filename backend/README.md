@@ -13,6 +13,30 @@
 
 브라우저는 `VITE_API_BASE_URL`의 FastAPI만 호출하고, FastAPI가 TLS 검증을 적용한 TiDB Cloud에 연결한다. 브라우저가 TiDB에 직접 연결하지 않으며, DB 비밀번호는 프론트엔드 변수나 응답에 포함하지 않는다.
 
+## DB 환경 선택 및 운영 보호
+
+- 기존 호환 실행: `PIKIPICK_ENV`가 없으면 종전처럼 `backend/.env`를 읽고 프로세스 환경변수가 우선한다. 기존 서버를 유지하기 위한 경로이며 신규 배포에는 명시적 프로필을 사용한다.
+- 명시적 프로필: `PIKIPICK_ENV=local`, `development`, `production`. `PIKIPICK_CONFIG_SOURCE=file`(기본)은 각각 `backend/.env.local`, 기존 `backend/.env`, `backend/.env.production`만 읽는다. 파일 프로필은 프로세스의 DB·RAG·API 변수와 혼합하지 않고 `${...}` 보간을 허용하지 않는다.
+- `PIKIPICK_CONFIG_SOURCE=environment`는 배포 플랫폼용이며 해당 프로세스 환경변수만 읽는다. 운영 플랫폼에서 별도 비밀 저장소를 사용하고 프로세스에 불필요한 변수를 물려주지 않는다. 파일과 환경변수를 섞어 빈 항목을 채우지 않는다.
+- 프로필을 지정하면 필수 DB 설정·CA를 연결 전에 검사하고 오류 시 서버 기동이 중단된다. local은 루프백만 허용한다. production은 `DB_TARGET_ENV=production`, 실제 접속 대상과 별도로 확인한 `DB_EXPECTED_HOST`, `DB_EXPECTED_PORT`, `DB_EXPECTED_NAME` 일치를 요구하며 공용 개발 `.env` 호스트와 동일하면 거부한다. 현재 방식은 호스트 별칭이나 사용자가 잘못 복사한 같은 값을 독립적으로 증명하지 못하므로 운영 서비스 계정 권한 제한과 TiDB 콘솔의 대상 확인이 필수다.
+- 운영 마이그레이션·시드 CLI와 해당 함수는 production 프로필 또는 로컬 운영 파일에 설정된 호스트를 대상으로 할 때 거부한다. 이는 이 모듈의 보호 장치이며 외부 SQL 도구의 DDL·DELETE를 차단하지 않는다. 운영 앱은 DDL 권한이 없는 서비스 계정을 사용하고 관리 계정·배포 승인 절차를 분리한다.
+- `backend/.env.production`은 로컬 점검용의 빈 파일이다. 사용자가 Connect 화면을 확인해 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL_CA`, `DB_EXPECTED_HOST`, `DB_EXPECTED_PORT`, `DB_EXPECTED_NAME`을 직접 입력한다. `DB_TARGET_ENV=production`을 유지한다. `certs/isrgrootx1.pem`은 backend 기준 상대 경로다. 호스트는 인스턴스 표시 이름이 아니다. 실제 배포에서는 파일을 올리지 말고 비밀 환경변수를 사용한다.
+- 개인 MariaDB는 서비스 설정에서 3307 및 `.tmp/mariadb-data`를 확인했으나 DB명·계정의 실제 연결은 미검증이다. `pikipick_restore` 디렉터리만으로 DB 사용을 단정하지 않는다. 접속 정보를 확인한 뒤 `.env.local.example`을 참조해 `.env.local`을 별도로 만든다.
+
+```powershell
+# 공용 개발: 기존 backend/.env 사용, 현재 실행 중인 서버는 건드리지 않음
+$env:PIKIPICK_ENV='development'
+$env:PIKIPICK_CONFIG_SOURCE='file'
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+
+# 개인 개발: 별도로 준비한 backend/.env.local 사용
+$env:PIKIPICK_ENV='local'
+$env:PIKIPICK_CONFIG_SOURCE='file'
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+운영 값 입력 후 읽기 전용 TLS 점검은 별도 승인 단계에서 진행한다. 운영 마이그레이션이나 seed는 현재 코드에서 차단되며 허용 스위치를 임의로 추가하지 않는다. 백업, 초기 데이터 승인 및 사용자 데이터 보존 절차가 먼저 필요하다.
+
 ## 실행 — 프로젝트 루트의 PowerShell
 
 가상환경은 기존 `backend/.venv`를 그대로 사용한다. 필요한 패키지는 이미 설치되어 있었으며 확인한 버전을 `requirements.txt`에 기록했다.

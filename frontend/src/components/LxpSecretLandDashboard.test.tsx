@@ -21,36 +21,32 @@ describe('LxpBadgeCollection', () => {
 });
 
 describe('LxpSecretLandDashboard world layers', () => {
-  it('renders the shared adventure world as layered terrain and bridge art', () => {
-    const html = renderToStaticMarkup(<LxpSecretLandDashboard successCount={5} partyCount={1} roundCount={5} onBadges={() => undefined} onPlay={() => undefined} />);
+  it('keeps reward and story UI while reserving the map for the embedded Phaser world', () => {
+    const html = renderToStaticMarkup(<LxpSecretLandDashboard successCount={5} partyCount={1} roundCount={5} onBack={() => undefined} onBadges={() => undefined} onPlay={() => undefined} />);
 
-    expect(html).toContain('피키의 비밀길 목적지');
-    // Environment PNGs own the active landmark art; only uncovered/locked
-    // landmarks retain the legacy SVG/image layer.
-    expect((html.match(/lxp-secret__terrain-landmark/g) ?? [])).toHaveLength(2);
-    expect(html).toContain('lxp-secret__world-background');
-    expect(html).toContain('lxp-secret__world-bridge');
-    expect(html).toContain('lxp-secret__world-transition-forest');
-    expect(html).toContain('lxp-secret__terrain-path');
-    expect(html).not.toContain('lxp-secret__approved-world-segment');
-    expect(html).toContain('두근두근 신나는 탐험!');
-    expect(html).toContain('피키와 함께 떠나는 모험 대장전');
-    expect(html).toContain('정면으로 서 있는 피키');
-    expect(html).toContain('<section class="lxp-secret__treasure-display" aria-label="내가 발견한 보물">');
+    expect(html).toContain('lxp-secret--phaser-world');
+    expect(html).not.toContain('lxp-secret__adventure-header');
+    expect(html).not.toContain('aria-label="이전 화면"');
+    expect(html).toContain('<section class="lxp-secret__treasure-display" aria-label="내 보물">');
     expect(html).not.toContain('lxp-secret__treasure-display" onClick');
     expect(html).toContain('lxp-secret__badge-book');
+    expect(html).not.toContain('lxp-secret__book-earned-badge');
     expect(html).toContain('class="treasure-attraction"');
     expect(html).toContain('chest-master-closed.png');
-    expect(html).not.toContain('lxp-secret__treasure-closed-lid');
-    expect(html).not.toContain('lxp-secret__treasure-chest-front-mask');
+    expect(html).toContain('lxp-secret__map-loading');
+    expect(html).toContain('오늘도 같이 놀았네!');
     expect(html).not.toContain('lxp-secret__path-shadow');
+    expect(html).toContain('조금만 더 노력하면!');
+    expect(html).toContain('해금 정보를 확인하고 있어요');
+    expect(html).not.toContain('0 / 0개 모았어요');
   });
 
-  it('exposes the active world as the shared mouse and keyboard movement surface', () => {
-    const html = renderToStaticMarkup(<LxpSecretLandDashboard successCount={5} partyCount={1} roundCount={5} onBadges={() => undefined} onPlay={() => undefined} />);
+  it('exposes an accessible map region while the Phaser scene is loaded on the client', () => {
+    const html = renderToStaticMarkup(<LxpSecretLandDashboard successCount={5} partyCount={1} roundCount={5} onBack={() => undefined} onBadges={() => undefined} onPlay={() => undefined} />);
 
-    expect(html).toContain('tabindex="0"');
-    expect(html).toContain('열린 길을 클릭하거나 방향키를 눌러 자유롭게 이동할 수 있어요');
+    expect(html).toContain('aria-label="피키픽 비밀나라 탐험길"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('탐험길을 불러오고 있어요.');
   });
 });
 

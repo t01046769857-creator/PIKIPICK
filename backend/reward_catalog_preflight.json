@@ -1,0 +1,1394 @@
+{
+  "source": {
+    "frontend_catalog": "frontend\\src\\game\\rewards\\badgeImageCatalog.ts",
+    "backend_rules": "backend/reward_rules.py",
+    "authority": "candidate rules/artwork catalog; original MySQL dump not present"
+  },
+  "counts": {
+    "frontend_artwork": 70,
+    "frontend_unique_slugs": 70,
+    "backend_candidate_rules": 71,
+    "backend_unique_slugs": 71,
+    "backend_active_candidates": 68,
+    "backend_inactive_candidates": 3,
+    "matched_artwork_rules": 70,
+    "missing_images": 0
+  },
+  "difference": {
+    "backend_rule_only": [
+      "draft-v1:EXPRESSION:PAPER"
+    ],
+    "frontend_artwork_only": [],
+    "duplicate_frontend_slugs": [],
+    "duplicate_backend_slugs": [],
+    "interpretation": "The 71st candidate is draft-v1:EXPRESSION:PAPER. It has no official artwork catalog entry and must not be inserted as one of the 70 badges."
+  },
+  "badges": [
+    {
+      "number": 1,
+      "name": "구름 위 수정 궁전",
+      "slug": "draft-v1:RPS:experience",
+      "image_path": "frontend/src/assets/badges/collection/badge-01.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "experience",
+      "criteria": {
+        "kind": "first_session",
+        "activity": "rock-paper-scissors"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "e9dd581b-cebc-5cf0-ba26-3e81b85de274"
+    },
+    {
+      "number": 2,
+      "name": "황금 드래곤 알",
+      "slug": "draft-v1:muk-jji-ppa:experience",
+      "image_path": "frontend/src/assets/badges/collection/badge-02.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "experience",
+      "criteria": {
+        "kind": "first_session",
+        "activity": "muk-jji-ppa"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "bd6fc91d-1c11-54a4-8648-06ee8e56831d"
+    },
+    {
+      "number": 3,
+      "name": "무지개 날개 나비",
+      "slug": "draft-v1:finger-count:experience",
+      "image_path": "frontend/src/assets/badges/collection/badge-03.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "experience",
+      "criteria": {
+        "kind": "first_session",
+        "activity": "finger-count"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "bb9a8902-13d5-5d9a-b092-72311b964a1a"
+    },
+    {
+      "number": 4,
+      "name": "반짝 보물상자",
+      "slug": "draft-v1:number-play:experience",
+      "image_path": "frontend/src/assets/badges/collection/badge-04.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "experience",
+      "criteria": {
+        "kind": "first_session",
+        "activity": "number-play"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "24b1ffd2-9c49-5669-b7ea-e335704c3ade"
+    },
+    {
+      "number": 5,
+      "name": "초승달 별빛",
+      "slug": "draft-v1:pattern-order:experience",
+      "image_path": "frontend/src/assets/badges/collection/badge-05.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "experience",
+      "criteria": {
+        "kind": "first_session",
+        "activity": "pattern-order"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "2b8d86b3-530a-55eb-a304-4f64c996feca"
+    },
+    {
+      "number": 6,
+      "name": "하트 마법 열쇠",
+      "slug": "draft-v1:muk-jji-ppa:level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-06.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "muk-jji-ppa",
+        "level": 1,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "6088a05b-10aa-53f8-9552-ba72a3fdfc46"
+    },
+    {
+      "number": 7,
+      "name": "빛나는 보랏빛 별",
+      "slug": "draft-v1:muk-jji-ppa:level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-07.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "muk-jji-ppa",
+        "level": 2,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "5b3e86d0-48df-5e84-9ec8-cc756259d18a"
+    },
+    {
+      "number": 8,
+      "name": "별빛 무지개",
+      "slug": "draft-v1:muk-jji-ppa:level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-08.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "muk-jji-ppa",
+        "level": 3,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "414b173f-bce8-5205-9f41-63890f73199d"
+    },
+    {
+      "number": 9,
+      "name": "리본 선물상자",
+      "slug": "draft-v1:muk-jji-ppa:level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-09.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "muk-jji-ppa",
+        "level": 4,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "40a9e657-803f-552b-8419-cf2d81fa1cb6"
+    },
+    {
+      "number": 10,
+      "name": "반딧불 등불",
+      "slug": "draft-v1:finger-count:level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-10.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "finger-count",
+        "level": 1,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "9e2ef16b-a6ab-59e1-bd21-edd99a03d788"
+    },
+    {
+      "number": 11,
+      "name": "마법 새싹",
+      "slug": "draft-v1:finger-count:level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-11.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "finger-count",
+        "level": 2,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "c2b34026-2d04-5ba1-8908-017dc1c8447f"
+    },
+    {
+      "number": 12,
+      "name": "행운의 네잎클로버",
+      "slug": "draft-v1:finger-count:level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-12.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "finger-count",
+        "level": 3,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "71dfa356-c94c-5571-8229-eb645ad9739c"
+    },
+    {
+      "number": 13,
+      "name": "분홍 벚꽃",
+      "slug": "draft-v1:finger-count:level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-13.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "finger-count",
+        "level": 4,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "1cbe59d2-e419-5985-8495-63ceb294ca69"
+    },
+    {
+      "number": 14,
+      "name": "햇살 해바라기",
+      "slug": "draft-v1:number-play:level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-14.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "number-play",
+        "level": 1,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "c6863e3b-5278-5611-a1b5-fc6ff7b9c94d"
+    },
+    {
+      "number": 15,
+      "name": "반짝 눈꽃",
+      "slug": "draft-v1:number-play:level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-15.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "number-play",
+        "level": 2,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "1c641b30-83f7-5bbd-9de7-de4011a366d9"
+    },
+    {
+      "number": 16,
+      "name": "황금 단풍잎",
+      "slug": "draft-v1:number-play:level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-16.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "number-play",
+        "level": 3,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "ab1991ee-9ad9-5721-a1c3-6d184f476ef0"
+    },
+    {
+      "number": 17,
+      "name": "무지개 구름다리",
+      "slug": "draft-v1:number-play:level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-17.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "number-play",
+        "level": 4,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "4e3a7937-d6d4-5023-9576-8b0a598daf70"
+    },
+    {
+      "number": 18,
+      "name": "푸른 바다 물결",
+      "slug": "draft-v1:number-play:level-5",
+      "image_path": "frontend/src/assets/badges/collection/badge-18.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "number-play",
+        "level": 5,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "cb2d2456-a87c-5471-b66a-3fb117210b73"
+    },
+    {
+      "number": 19,
+      "name": "모래성 모험",
+      "slug": "draft-v1:pattern-order:level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-19.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "pattern-order",
+        "level": 1,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "fd558474-6e21-586d-a1b0-c7dd11312ca7"
+    },
+    {
+      "number": 20,
+      "name": "눈 덮인 산봉우리",
+      "slug": "draft-v1:pattern-order:level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-20.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "pattern-order",
+        "level": 2,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "3cc42563-fafa-5ad9-b275-4063790ec54a"
+    },
+    {
+      "number": 21,
+      "name": "초록 숲 나무",
+      "slug": "draft-v1:pattern-order:level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-21.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "pattern-order",
+        "level": 3,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "560e0aae-13e8-5653-a1a2-3a44dd9dc03f"
+    },
+    {
+      "number": 22,
+      "name": "불꽃 화산",
+      "slug": "draft-v1:pattern-order:level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-22.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "pattern-order",
+        "level": 4,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "043c6b51-d313-5430-a0df-ee9cd99317e2"
+    },
+    {
+      "number": 23,
+      "name": "수정 비밀 동굴",
+      "slug": "draft-v1:pattern-order:level-5",
+      "image_path": "frontend/src/assets/badges/collection/badge-23.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "level",
+      "criteria": {
+        "kind": "independent_rule",
+        "activity": "pattern-order",
+        "level": 5,
+        "attempts": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "5ce80ec6-84cc-5d04-93da-406b54112054"
+    },
+    {
+      "number": 24,
+      "name": "숲속 푸른 폭포",
+      "slug": "draft-v2:muk-jji-ppa:independent-level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-24.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "muk-jji-ppa",
+        "level": 1,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "aed5ac70-e7d6-5a71-934d-e4459e734f04"
+    },
+    {
+      "number": 25,
+      "name": "음악의 리본",
+      "slug": "draft-v2:muk-jji-ppa:independent-level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-25.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "muk-jji-ppa",
+        "level": 2,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "d6fe02f5-5cf9-566f-9270-9244c12c8b03"
+    },
+    {
+      "number": 26,
+      "name": "무지개 물감",
+      "slug": "draft-v2:muk-jji-ppa:independent-level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-26.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "muk-jji-ppa",
+        "level": 3,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "c4d36374-a413-5f89-925e-dbd50bfc5bbc"
+    },
+    {
+      "number": 27,
+      "name": "지혜의 마법책",
+      "slug": "draft-v2:muk-jji-ppa:independent-level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-27.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "muk-jji-ppa",
+        "level": 4,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "7511e63c-dc63-5b71-bbc8-eea3962b58d6"
+    },
+    {
+      "number": 28,
+      "name": "색색의 블록",
+      "slug": "draft-v2:finger-count:independent-level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-28.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "finger-count",
+        "level": 1,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "f0ef5f26-fc5c-5897-be82-ac09cd176ab1"
+    },
+    {
+      "number": 29,
+      "name": "퍼즐 조각",
+      "slug": "draft-v2:finger-count:independent-level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-29.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "finger-count",
+        "level": 2,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "32e16a05-02d5-5413-9e51-824ba1d2070d"
+    },
+    {
+      "number": 30,
+      "name": "알록달록 주판",
+      "slug": "draft-v2:finger-count:independent-level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-30.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "finger-count",
+        "level": 3,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "1f77e477-6cba-5c30-afa2-0da7a7feaa9c"
+    },
+    {
+      "number": 31,
+      "name": "탐험 돋보기",
+      "slug": "draft-v2:finger-count:independent-level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-31.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "finger-count",
+        "level": 4,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "9c859d1f-330b-5b00-8a67-191ef507ada4"
+    },
+    {
+      "number": 32,
+      "name": "모험 수리 도구",
+      "slug": "draft-v2:number-play:independent-level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-32.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "number-play",
+        "level": 1,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "d4a26ccb-fd7b-5e68-a340-8b4ef683f40a"
+    },
+    {
+      "number": 33,
+      "name": "우정의 악수",
+      "slug": "draft-v2:number-play:independent-level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-33.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "number-play",
+        "level": 2,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "c0fbd304-db48-5d4e-b1f7-a9397e5f42d5"
+    },
+    {
+      "number": 34,
+      "name": "친구들의 약속",
+      "slug": "draft-v2:number-play:independent-level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-34.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "number-play",
+        "level": 3,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "16737874-e83f-51d8-bca9-11dbdb8deeaf"
+    },
+    {
+      "number": 35,
+      "name": "사랑의 보석 하트",
+      "slug": "draft-v2:number-play:independent-level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-35.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "number-play",
+        "level": 4,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "b9057149-2b83-51a9-9e7d-d5896b5e5eef"
+    },
+    {
+      "number": 36,
+      "name": "황금 우승컵",
+      "slug": "draft-v2:number-play:independent-level-5",
+      "image_path": "frontend/src/assets/badges/collection/badge-36.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "number-play",
+        "level": 5,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "4c9d9ac6-6369-5582-a4f5-ea876e5eab48"
+    },
+    {
+      "number": 37,
+      "name": "반짝 왕관",
+      "slug": "draft-v2:pattern-order:independent-level-1",
+      "image_path": "frontend/src/assets/badges/collection/badge-37.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "pattern-order",
+        "level": 1,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "bfeda9e7-4cb0-5224-a120-9f6f1d73afd3"
+    },
+    {
+      "number": 38,
+      "name": "모험 나침반",
+      "slug": "draft-v2:pattern-order:independent-level-2",
+      "image_path": "frontend/src/assets/badges/collection/badge-38.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "pattern-order",
+        "level": 2,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "07040793-2dc5-527d-940e-771b4f39353e"
+    },
+    {
+      "number": 39,
+      "name": "보물 지도",
+      "slug": "draft-v2:pattern-order:independent-level-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-39.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "pattern-order",
+        "level": 3,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "2a106c42-af20-59b5-9780-ec32c9972f2e"
+    },
+    {
+      "number": 40,
+      "name": "비밀 편지 두루마리",
+      "slug": "draft-v2:pattern-order:independent-level-4",
+      "image_path": "frontend/src/assets/badges/collection/badge-40.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "pattern-order",
+        "level": 4,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "1b63f8ae-9254-543b-aceb-33c3c60ad2a4"
+    },
+    {
+      "number": 41,
+      "name": "달빛 구름 궁전",
+      "slug": "draft-v2:pattern-order:independent-level-5",
+      "image_path": "frontend/src/assets/badges/collection/badge-41.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "independent",
+      "criteria": {
+        "kind": "distinct_problem_rule",
+        "activity": "pattern-order",
+        "level": 5,
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "904e6ce6-02e1-54f6-a6ed-2eda27029de7"
+    },
+    {
+      "number": 42,
+      "name": "숲속 황금 알",
+      "slug": "draft-v2:rock-paper-scissors:growth",
+      "image_path": "frontend/src/assets/badges/collection/badge-42.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "growth_rule",
+        "activity": "rock-paper-scissors"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "48ca026c-7042-5e74-8f58-fe11d84e83b9"
+    },
+    {
+      "number": 43,
+      "name": "꿈꾸는 나비",
+      "slug": "draft-v2:muk-jji-ppa:growth",
+      "image_path": "frontend/src/assets/badges/collection/badge-43.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "growth_rule",
+        "activity": "muk-jji-ppa"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "8a085e12-2eeb-587d-96d8-c01daa39449e"
+    },
+    {
+      "number": 44,
+      "name": "분홍빛 보물함",
+      "slug": "draft-v2:finger-count:growth",
+      "image_path": "frontend/src/assets/badges/collection/badge-44.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "growth_rule",
+        "activity": "finger-count"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "3c90823f-3931-57ca-b8f6-1fd495e17864"
+    },
+    {
+      "number": 45,
+      "name": "달의 소원",
+      "slug": "draft-v2:number-play:growth",
+      "image_path": "frontend/src/assets/badges/collection/badge-45.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "growth_rule",
+        "activity": "number-play"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "81394f39-a80e-57d3-8d30-fded15a665ac"
+    },
+    {
+      "number": 46,
+      "name": "마법 별 훈장",
+      "slug": "draft-v2:pattern-order:growth",
+      "image_path": "frontend/src/assets/badges/collection/badge-46.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "growth_rule",
+        "activity": "pattern-order"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "0d0ec33b-1f62-5311-98a4-8cb67e4bf638"
+    },
+    {
+      "number": 47,
+      "name": "비밀 이야기책",
+      "slug": "draft-v2:rock-paper-scissors:variety",
+      "image_path": "frontend/src/assets/badges/collection/badge-47.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "exploration",
+      "criteria": {
+        "kind": "variety_rule",
+        "distinct": 6,
+        "activity": "rock-paper-scissors"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "86b828e3-d987-51c7-b9e7-5c9fa71e077a"
+    },
+    {
+      "number": 48,
+      "name": "요정 그림 붓",
+      "slug": "draft-v2:muk-jji-ppa:variety",
+      "image_path": "frontend/src/assets/badges/collection/badge-48.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "exploration",
+      "criteria": {
+        "kind": "variety_rule",
+        "distinct": 6,
+        "activity": "muk-jji-ppa"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "9781b59d-13d8-5c83-8ba3-854252ee8423"
+    },
+    {
+      "number": 49,
+      "name": "행복의 멜로디",
+      "slug": "draft-v2:finger-count:variety",
+      "image_path": "frontend/src/assets/badges/collection/badge-49.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "exploration",
+      "criteria": {
+        "kind": "variety_rule",
+        "distinct": 6,
+        "activity": "finger-count"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "1eaa36f8-27a8-5f57-97a1-dd7d1364853d"
+    },
+    {
+      "number": 50,
+      "name": "행운의 잎사귀",
+      "slug": "draft-v2:number-play:variety",
+      "image_path": "frontend/src/assets/badges/collection/badge-50.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "exploration",
+      "criteria": {
+        "kind": "variety_rule",
+        "distinct": 6,
+        "activity": "number-play"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "5b4ce153-0eae-555e-93fd-ed5fdae441fb"
+    },
+    {
+      "number": 51,
+      "name": "보랏빛 수정",
+      "slug": "draft-v2:pattern-order:variety",
+      "image_path": "frontend/src/assets/badges/collection/badge-51.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "exploration",
+      "criteria": {
+        "kind": "variety_rule",
+        "distinct": 6,
+        "activity": "pattern-order"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "f5368dbc-95f7-58d5-80e8-88ee77534886"
+    },
+    {
+      "number": 52,
+      "name": "잠든 아기 여우",
+      "slug": "draft-v2:rock-paper-scissors:retry-recovery",
+      "image_path": "frontend/src/assets/badges/collection/badge-52.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "retry_recovery",
+        "activity": "rock-paper-scissors"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "f1f39e47-f408-556d-88c0-5369d229e612"
+    },
+    {
+      "number": 53,
+      "name": "꽃밭 흰 토끼",
+      "slug": "draft-v2:muk-jji-ppa:retry-recovery",
+      "image_path": "frontend/src/assets/badges/collection/badge-53.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "retry_recovery",
+        "activity": "muk-jji-ppa"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "8548419d-2b8e-5439-b1e8-e36151cf881c"
+    },
+    {
+      "number": 54,
+      "name": "숲속 아기 사슴",
+      "slug": "draft-v2:finger-count:retry-recovery",
+      "image_path": "frontend/src/assets/badges/collection/badge-54.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "retry_recovery",
+        "activity": "finger-count"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "47e1749f-45e4-5279-80d4-39bbb140c27a"
+    },
+    {
+      "number": 55,
+      "name": "지혜로운 부엉이",
+      "slug": "draft-v2:number-play:retry-recovery",
+      "image_path": "frontend/src/assets/badges/collection/badge-55.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "retry_recovery",
+        "activity": "number-play"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "f2170bc1-a2a5-5831-9a5e-847562bcaf03"
+    },
+    {
+      "number": 56,
+      "name": "꿈꾸는 고래",
+      "slug": "draft-v2:pattern-order:retry-recovery",
+      "image_path": "frontend/src/assets/badges/collection/badge-56.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "growth",
+      "criteria": {
+        "kind": "retry_recovery",
+        "activity": "pattern-order"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "e12a810e-a458-5eb3-9720-a79d0f8932ba"
+    },
+    {
+      "number": 57,
+      "name": "진주 조개",
+      "slug": "draft-v2:rock-paper-scissors:return-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-57.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "persistence",
+      "criteria": {
+        "kind": "session_count",
+        "sessions": 3,
+        "activity": "rock-paper-scissors"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "98dc458a-9dab-5129-bf5a-c7fdbd450df2"
+    },
+    {
+      "number": 58,
+      "name": "바닷가 등대",
+      "slug": "draft-v2:muk-jji-ppa:return-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-58.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "persistence",
+      "criteria": {
+        "kind": "session_count",
+        "sessions": 3,
+        "activity": "muk-jji-ppa"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "90840282-14ff-54e5-badc-ffb10bd9ee6a"
+    },
+    {
+      "number": 59,
+      "name": "파도 위 돛단배",
+      "slug": "draft-v2:finger-count:return-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-59.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "persistence",
+      "criteria": {
+        "kind": "session_count",
+        "sessions": 3,
+        "activity": "finger-count"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "8fd4efc9-6cd4-5086-b679-02355d6a7984"
+    },
+    {
+      "number": 60,
+      "name": "모험의 조타륜",
+      "slug": "draft-v2:number-play:return-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-60.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "persistence",
+      "criteria": {
+        "kind": "session_count",
+        "sessions": 3,
+        "activity": "number-play"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "426715aa-6b75-5551-b6f0-78252a85bf29"
+    },
+    {
+      "number": 61,
+      "name": "미소 짓는 구름",
+      "slug": "draft-v2:pattern-order:return-3",
+      "image_path": "frontend/src/assets/badges/collection/badge-61.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "persistence",
+      "criteria": {
+        "kind": "session_count",
+        "sessions": 3,
+        "activity": "pattern-order"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "dafd787b-96d9-56e6-8fa3-b62f9526eb7f"
+    },
+    {
+      "number": 62,
+      "name": "꿈의 열기구",
+      "slug": "draft-v1:RPS:WIN",
+      "image_path": "frontend/src/assets/badges/collection/badge-62.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "rule",
+      "criteria": {
+        "kind": "rps_mode",
+        "mode": "WIN"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "ea9dba6b-c41d-545a-9bdd-8cf747e62f58"
+    },
+    {
+      "number": 63,
+      "name": "희망의 무지개",
+      "slug": "draft-v1:RPS:LOSE",
+      "image_path": "frontend/src/assets/badges/collection/badge-63.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "rule",
+      "criteria": {
+        "kind": "rps_mode",
+        "mode": "LOSE"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "1c088cd4-3573-5061-997c-b5cc08e84cb3"
+    },
+    {
+      "number": 64,
+      "name": "미소 햇님",
+      "slug": "draft-v1:RPS:DRAW",
+      "image_path": "frontend/src/assets/badges/collection/badge-64.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "rule",
+      "criteria": {
+        "kind": "rps_mode",
+        "mode": "DRAW"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "02be212d-5953-53d3-b8ad-6a8777e5e701"
+    },
+    {
+      "number": 65,
+      "name": "겨울의 눈송이",
+      "slug": "draft-v2:RPS:gesture-variety",
+      "image_path": "frontend/src/assets/badges/collection/badge-65.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "exploration",
+      "criteria": {
+        "kind": "rps_gesture_variety",
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "b0e2a7e4-ac20-569e-a70c-70d80eecfe4b"
+    },
+    {
+      "number": 66,
+      "name": "튤립 꽃다발",
+      "slug": "draft-v2:RPS:balanced-choices",
+      "image_path": "frontend/src/assets/badges/collection/badge-66.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "exploration",
+      "criteria": {
+        "kind": "rps_gesture_variety",
+        "distinct": 3,
+        "require_success": false
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "393d7919-920f-5efc-9df8-c665ebdcfebe"
+    },
+    {
+      "number": 67,
+      "name": "봄날의 꽃잎",
+      "slug": "draft-v2:RPS:mode-variety",
+      "image_path": "frontend/src/assets/badges/collection/badge-67.png",
+      "image_exists": true,
+      "frontend_active_candidate": true,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "rule",
+      "criteria": {
+        "kind": "rps_mode_variety",
+        "distinct": 3
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "a2df1626-02a0-547b-9ec6-29c6ccc43239"
+    },
+    {
+      "number": 68,
+      "name": "노란 꽃송이",
+      "slug": "draft-v1:EXPRESSION:experience",
+      "image_path": "frontend/src/assets/badges/collection/badge-68.png",
+      "image_exists": true,
+      "frontend_active_candidate": false,
+      "backend_rule_exists": true,
+      "backend_rule_active": true,
+      "category": "experience",
+      "criteria": {
+        "kind": "expression_experience"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "0282bebd-0f22-5a68-999f-34e6b535b487"
+    },
+    {
+      "number": 69,
+      "name": "빨간 사과",
+      "slug": "draft-v1:EXPRESSION:ROCK",
+      "image_path": "frontend/src/assets/badges/collection/badge-69.png",
+      "image_exists": true,
+      "frontend_active_candidate": false,
+      "backend_rule_exists": true,
+      "backend_rule_active": false,
+      "category": "creation",
+      "criteria": {
+        "kind": "expression_work",
+        "gesture": "ROCK"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "e42580a5-7f48-5d82-ac93-eab5f72fc294"
+    },
+    {
+      "number": 70,
+      "name": "참나무 도토리",
+      "slug": "draft-v1:EXPRESSION:SCISSORS",
+      "image_path": "frontend/src/assets/badges/collection/badge-70.png",
+      "image_exists": true,
+      "frontend_active_candidate": false,
+      "backend_rule_exists": true,
+      "backend_rule_active": false,
+      "category": "creation",
+      "criteria": {
+        "kind": "expression_work",
+        "gesture": "SCISSORS"
+      },
+      "condition_status": "matched_candidate_rule",
+      "prepared_id": "3a71ede2-f58d-5e9b-b0e3-a9fb066ab1ca"
+    }
+  ],
+  "theme_policy": {
+    "current_tidb_baseline": [
+      0,
+      4,
+      11,
+      21,
+      34
+    ],
+    "code_proposal_in_migrate_py": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "user_confirmed": {
+      "sprout-hill": 4
+    },
+    "remaining_user_approval_required": [
+      "magic-spring",
+      "rainbow-bridge",
+      "cloud-garden",
+      "starlight-palace"
+    ],
+    "status": "partial_policy_confirmed; no theme activation or overwrite prepared",
+    "active_rows_must_not_change": true
+  },
+  "database": {
+    "read_only": true,
+    "tables": {
+      "badge_definitions": {
+        "count": 0,
+        "rows": []
+      },
+      "player_badges": {
+        "count": 0,
+        "rows": []
+      },
+      "theme_unlock_rules": {
+        "count": 5,
+        "rows": [
+          {
+            "id": "09196ac0-57ef-40da-9a71-d3bbbd26b12f",
+            "theme_slug": "magic-spring",
+            "theme_name": "?? ?",
+            "theme_order": 2,
+            "required_badges": 4,
+            "is_active": 0,
+            "created_at": "2026-11-24 05:39:36"
+          },
+          {
+            "id": "1f48cf2f-41fc-47bc-b7fb-56e9a88cadfe",
+            "theme_slug": "rainbow-bridge",
+            "theme_name": "??? ??",
+            "theme_order": 3,
+            "required_badges": 11,
+            "is_active": 0,
+            "created_at": "2026-11-24 05:39:36"
+          },
+          {
+            "id": "4f48ec44-39c4-4dc9-a937-b2146cb9f7df",
+            "theme_slug": "sprout-hill",
+            "theme_name": "?? ??",
+            "theme_order": 1,
+            "required_badges": 0,
+            "is_active": 0,
+            "created_at": "2026-11-24 05:39:36"
+          },
+          {
+            "id": "711cef95-cf80-4efa-9ef2-acff69e661d9",
+            "theme_slug": "cloud-garden",
+            "theme_name": "?? ??",
+            "theme_order": 4,
+            "required_badges": 21,
+            "is_active": 0,
+            "created_at": "2026-11-24 05:39:37"
+          },
+          {
+            "id": "94834409-08e8-4f1a-bb9f-cafd165d5bc1",
+            "theme_slug": "starlight-palace",
+            "theme_name": "?? ??",
+            "theme_order": 5,
+            "required_badges": 34,
+            "is_active": 0,
+            "created_at": "2026-11-24 05:39:37"
+          }
+        ]
+      },
+      "player_theme_unlocks": {
+        "count": 0,
+        "rows": []
+      }
+    }
+  }
+}

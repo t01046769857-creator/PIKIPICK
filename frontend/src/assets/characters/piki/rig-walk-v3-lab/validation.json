@@ -1,0 +1,55 @@
+{
+  "independentLayers": 12,
+  "artboardPx": [
+    1536,
+    1536
+  ],
+  "neutralAlpha128Bounds": [
+    321,
+    64,
+    1215,
+    1450
+  ],
+  "masterAlpha128Bounds": [
+    321,
+    64,
+    1215,
+    1450
+  ],
+  "allLayersRgbaAndParentReferencesValid": true,
+  "flatPngFrames": 24,
+  "previewFramesPerSlope": 24,
+  "travelFrames": 48,
+  "analyticChecks": {
+    "flat": {
+      "sampledFrames": 24,
+      "maxAnkleTargetErrorBoardPx": 0.0,
+      "maxConsecutiveStanceWorldXDriftBoardPx": 0.0,
+      "maxRootDownShiftBoardPx": 34.69708690330124,
+      "minimumSupportingFeet": 1,
+      "scope": "analytic target check only; not rendered full sole collision"
+    },
+    "uphill": {
+      "sampledFrames": 24,
+      "maxAnkleTargetErrorBoardPx": 0.0,
+      "maxConsecutiveStanceWorldXDriftBoardPx": 0.0,
+      "maxRootDownShiftBoardPx": 73.48114910229395,
+      "minimumSupportingFeet": 1,
+      "scope": "analytic target check only; not rendered full sole collision"
+    },
+    "downhill": {
+      "sampledFrames": 24,
+      "maxAnkleTargetErrorBoardPx": 0.0,
+      "maxConsecutiveStanceWorldXDriftBoardPx": 0.0,
+      "maxRootDownShiftBoardPx": 101.28432286125494,
+      "minimumSupportingFeet": 1,
+      "scope": "analytic target check only; not rendered full sole collision"
+    }
+  },
+  "limitations": [
+    "Not actual Phaser terrain or runtime.",
+    "Visual seams at joints and slope root lowering remain; full-pixel foot collision not tested.",
+    "12-part simplified rig; reconstructed hidden parts.",
+    "Left-facing and directional transitions not tested."
+  ]
+}

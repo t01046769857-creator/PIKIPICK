@@ -1,3 +1,4 @@
+import { apiBase } from '../apiBase';
 export type CatalogStatus = 'PLAYABLE' | 'COMING_SOON';
 
 export type ApiContent = {
@@ -9,7 +10,6 @@ export type ApiContent = {
   book_topic: string | null;
 };
 
-const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 
 function isContent(value: unknown): value is ApiContent {
   if (!value || typeof value !== 'object') return false;

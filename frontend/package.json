@@ -21,6 +21,7 @@
     "vitest": "latest"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/react": "latest",
     "@types/react-dom": "latest"
   }

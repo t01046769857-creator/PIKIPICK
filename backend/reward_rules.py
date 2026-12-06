@@ -73,16 +73,15 @@ def _rps_rules() -> list[BadgeRule]:
 
 def _expression_rules() -> list[BadgeRule]:
     return [
-        BadgeRule("draft-v1:EXPRESSION:experience", "표현 놀이 첫 경험", "experience", {"kind": "expression_experience"}, active=False),
-        *[
-            BadgeRule(f"draft-v1:EXPRESSION:{gesture}", f"{gesture} 표현 작품", "creation", {"kind": "expression_work", "gesture": gesture}, active=False)
-            for gesture in ("ROCK", "SCISSORS", "PAPER")
-        ],
+        BadgeRule("draft-v1:EXPRESSION:experience", "표현 놀이 첫 경험", "experience", {"kind": "expression_experience"}),
+        BadgeRule("draft-v1:EXPRESSION:ROCK", "ROCK 표현 작품", "creation", {"kind": "expression_nonempty_work"}),
+        BadgeRule("draft-v1:EXPRESSION:SCISSORS", "SCISSORS 표현 작품", "creation", {"kind": "expression_activity_variety", "distinct": 3}),
+        BadgeRule("draft-v1:EXPRESSION:PAPER", "PAPER 표현 작품", "creation", {"kind": "expression_work", "gesture": "PAPER"}, active=False),
     ]
 
 
-# 71 entries: 67 evidence-compatible candidates and four inactive expression
-# drafts awaiting a server artwork-event contract.
+# 71 candidate rules: the expression-start milestone is now supported; three
+# expression-work drafts remain inactive pending an explicit evidence contract.
 BADGE_RULES: tuple[BadgeRule, ...] = tuple(
     _experience_rules()[:5]
     + _level_rules()

@@ -10,6 +10,7 @@ from .learning_validation import GAME_RULES
 from .reward_models import BadgeDefinition, PlayerBadge, PlayerThemeUnlock, ThemeUnlockRule
 from .reward_policy import THEMES
 from .reward_rules import BadgeRule, active_badge_rules
+from .creative_events import EXPRESSION_ACTIVITY_SLUG, valid_creative_event
 
 
 REWARD_TABLES = {
@@ -55,6 +56,24 @@ def _is_eligible(rule: BadgeRule, sessions: list[tuple[PlaySession, str]], event
     kind = criteria.get("kind")
     if kind == "first_session":
         return any(activity == criteria.get("activity") for _, activity in sessions)
+    if kind in {"expression_experience", "expression_nonempty_work", "expression_activity_variety"}:
+        expression_sessions = {
+            session.id for session, activity in sessions
+            if activity == EXPRESSION_ACTIVITY_SLUG
+        }
+        valid = [event for event in events if event.session_id in expression_sessions and
+                 valid_creative_event(event.event_type, event.details)]
+        if kind == "expression_nonempty_work":
+            return any(event.event_type in {"creative_work_saved", "creative_work_completed"} and
+                       event.details.get("content_count", 0) > 0 for event in valid)
+        if kind == "expression_activity_variety":
+            return len({event.details["activity_id"] for event in valid if event.event_type == "creative_activity_started"}) >= 3
+        return any(
+            event.session_id in expression_sessions
+            and event.event_type == "creative_activity_started"
+            and valid_creative_event(event.event_type, event.details)
+            for event in events
+        )
     if kind == "independent_rule":
         activity = criteria.get("activity")
         level = criteria.get("level")

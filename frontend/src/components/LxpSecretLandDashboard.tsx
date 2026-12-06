@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { PikiCharacter } from './PikiCharacter';
 import { secretBadges, type SecretBadge } from './SecretLandDashboard';
 import explorerPikiIdle from '../assets/characters/piki/adventure/piki-explorer-idle-front.png';
@@ -23,6 +23,7 @@ type Props = {
   successCount: number;
   partyCount: number;
   roundCount: number;
+  onBack: () => void;
   onBadges: () => void;
   onPlay: () => void;
 };
@@ -146,6 +147,17 @@ export function LxpBadgeCollection({ successCount, onSelect, onPlay }: { success
       setRewardsLoaded(true);
     });
     return () => { cancelled = true; };
+  }, []);
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      const snapshot = (event as CustomEvent<RewardSnapshot>).detail;
+      if (snapshot && typeof snapshot === 'object') {
+        setRewards(snapshot);
+        setRewardsLoaded(true);
+      }
+    };
+    window.addEventListener('pikipick:rewards-updated', onUpdated);
+    return () => window.removeEventListener('pikipick:rewards-updated', onUpdated);
   }, []);
   useEffect(() => { setPage(0); }, [rewards]);
   useEffect(() => {
@@ -1198,33 +1210,185 @@ function TreasureDisplay({ concepts }: { concepts: FantasyBadgeConcept[] }) {
   </section>;
 }
 
-function MagicBadgeBook({ onOpen, concepts }: { onOpen: () => void; concepts: FantasyBadgeConcept[] }) {
-  return <button type="button" className="lxp-secret__badge-book" onClick={onOpen} aria-label="나의 마법 배지 도감 열기">
-    <span className="lxp-secret__badge-book-art" aria-hidden="true"><img src={secretLandAssets.badgeBook} alt="" />{concepts.slice(0, 3).map(concept => <span key={concept.id} className={`lxp-secret__book-gem lxp-secret__book-gem--${concept.art}`} />)}</span>
-    <span className="lxp-secret__badge-book-copy"><strong>나의 마법 배지 도감</strong><small>보물 이야기를 펼쳐 봐요</small></span>
+function MagicBadgeBook({ onOpen, earnedArtworks }: { onOpen: () => void; earnedArtworks: Array<(typeof badgeArtworkCatalog)[number]> }) {
+  return <button type="button" className="lxp-secret__badge-book" onClick={onOpen} aria-label="\uB098\uC758 \uB9C8\uBC95 \uBC30\uC9C0 \uB3C4\uAC10 \uC5F4\uAE30">
+    <span className="lxp-secret__badge-book-art" aria-hidden="true"><img src={secretLandAssets.badgeBook} alt="" />{earnedArtworks.slice(0, 3).map((artwork, index) => <img key={artwork.ruleSlug} className={'lxp-secret__book-earned-badge lxp-secret__book-earned-badge--' + (index + 1)} src={artwork.imageUrl} alt="" />)}</span>
+    <span className="lxp-secret__badge-book-copy"><strong>\uB098\uC758 \uB9C8\uBC95 \uBC30\uC9C0 \uB3C4\uAC10</strong><small>\uBCF4\uBB3C \uC774\uC57C\uAE30\uB97C \uD3BC\uCCD0 \uBD10\uC694</small></span>
   </button>;
 }
 
+type UnlockGoalStatus =
+  | { kind: 'travelling'; themeName: string }
+  | { kind: 'arrived'; themeName: string }
+  | null;
+
+function UnlockGoalCard() {
+  const [snapshot, setSnapshot] = useState<RewardSnapshot | null>(null);
+  const [snapshotResolved, setSnapshotResolved] = useState(false);
+  const [status, setStatus] = useState<UnlockGoalStatus>(null);
+
+  useEffect(() => {
+    let active = true;
+    let arrivedTimer: number | undefined;
+    let rewardEventRevision = 0;
+    const loadSnapshot = async () => {
+      const revisionAtStart = rewardEventRevision;
+      const latest = await learningRecordingService.readRewards();
+      if (!active) return;
+      setSnapshotResolved(true);
+      if (latest && revisionAtStart === rewardEventRevision) setSnapshot(latest);
+    };
+    const onRewardsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<RewardSnapshot>).detail;
+      if (detail && typeof detail === 'object') {
+        rewardEventRevision += 1;
+        setSnapshot(detail);
+        setSnapshotResolved(true);
+      }
+    };
+    const onThemeUnlocked = (event: Event) => {
+      const detail = (event as CustomEvent<{ label?: string }>).detail;
+      setStatus({ kind: 'travelling', themeName: detail?.label || '새로운 테마' });
+    };
+    const onAutoWalkArrived = (event: Event) => {
+      const detail = (event as CustomEvent<{ label?: string }>).detail;
+      setStatus({ kind: 'arrived', themeName: detail?.label || '새로운 테마' });
+      if (arrivedTimer !== undefined) window.clearTimeout(arrivedTimer);
+      arrivedTimer = window.setTimeout(() => setStatus(null), 2200);
+      void loadSnapshot();
+    };
+
+    window.addEventListener('pikipick:rewards-updated', onRewardsUpdated);
+    window.addEventListener('pikipick:secret-land-theme-unlocked', onThemeUnlocked);
+    window.addEventListener('pikipick:secret-land-auto-walk-arrived', onAutoWalkArrived);
+    void loadSnapshot();
+    return () => {
+      active = false;
+      if (arrivedTimer !== undefined) window.clearTimeout(arrivedTimer);
+      window.removeEventListener('pikipick:rewards-updated', onRewardsUpdated);
+      window.removeEventListener('pikipick:secret-land-theme-unlocked', onThemeUnlocked);
+      window.removeEventListener('pikipick:secret-land-auto-walk-arrived', onAutoWalkArrived);
+    };
+  }, []);
+
+  const themes = snapshot?.themes ?? [];
+  const activeThemes = themes.filter(theme => theme.is_active === true);
+  const nextTheme = activeThemes
+    .filter(theme => !theme.unlocked)
+    .sort((a, b) => (a.theme_order ?? Number.MAX_SAFE_INTEGER) - (b.theme_order ?? Number.MAX_SAFE_INTEGER))[0];
+  const earnedCount = Number.isInteger(snapshot?.earned_badge_count) && (snapshot?.earned_badge_count ?? -1) >= 0
+    ? snapshot!.earned_badge_count!
+    : null;
+  const requiredCount = Number.isInteger(nextTheme?.required_badges) && (nextTheme?.required_badges ?? -1) >= 0
+    ? nextTheme!.required_badges!
+    : null;
+
+  let headline = snapshotResolved ? '해금 정보를 확인할 수 없어요' : '해금 정보를 확인하고 있어요';
+  let detail = snapshotResolved ? '서버 보상 정보에 연결할 수 없어요.' : '서버 보상 정보를 불러오고 있어요.';
+  let progress = 0;
+  let showProgress = false;
+  let targetName = '';
+
+  if (status?.kind === 'travelling') {
+    headline = `${status.themeName}으로 걸어가는 중!`;
+    detail = '피키가 새 모험길로 이동하고 있어요.';
+  } else if (status?.kind === 'arrived') {
+    headline = `${status.themeName}에 도착했어요!`;
+    detail = '새로운 모험길을 둘러봐요.';
+  } else if (snapshot?.schema_ready && themes.length > 0 && themes.every(theme => theme.unlocked)) {
+    headline = '모험길을 모두 열었어요!';
+    detail = '피키와 모든 테마를 탐험해요.';
+    progress = 100;
+    showProgress = true;
+  } else if (snapshot?.schema_ready && activeThemes.length > 0 && nextTheme && earnedCount !== null && requiredCount !== null) {
+    targetName = nextTheme.theme_name?.trim() || '다음 테마';
+    const remaining = Math.max(0, requiredCount - earnedCount);
+    if (requiredCount === 0 || remaining === 0) {
+      headline = '새 모험길을 준비하고 있어요';
+      detail = '해금 상태를 서버에서 확인하고 있어요.';
+    } else {
+      headline = `${targetName}까지 배지 ${remaining}개!`;
+      detail = `${earnedCount} / ${requiredCount}개 모았어요.`;
+      progress = Math.min(100, (earnedCount / requiredCount) * 100);
+      showProgress = true;
+    }
+  } else if (snapshot?.schema_ready && activeThemes.length > 0 && !nextTheme) {
+    headline = '열린 모험길을 모두 만났어요!';
+    detail = '다른 테마의 해금 조건을 확인하고 있어요.';
+  } else if (snapshot?.schema_ready && activeThemes.length === 0) {
+    headline = '해금 조건을 확인할 수 없어요';
+    detail = '활성화된 테마 조건이 없어요.';
+  } else if (snapshot && !snapshot.schema_ready) {
+    headline = '해금 정보를 확인할 수 없어요';
+    detail = '서버 보상 설정을 확인해 주세요.';
+  }
+
+  return <section className="lxp-secret__story lxp-secret__unlock-goal" aria-live="polite" aria-label="다음 테마 해금 목표">
+    <span className="lxp-secret__goal-badge" aria-hidden="true">✦</span>
+    <div className="lxp-secret__goal-copy">
+      <span>조금만 더 노력하면!</span>
+      <h2>{headline}</h2>
+      <p>{detail}</p>
+      {showProgress && <div className="lxp-secret__goal-progress" role="progressbar" aria-label={targetName ? `${targetName} 해금 진행률` : '테마 해금 진행률'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+        <span style={{ width: `${progress}%` }} />
+      </div>}
+    </div>
+  </section>;
+}
+
 export function LxpSecretLandDashboard({ successCount, partyCount, roundCount, onBadges, onPlay }: Props) {
-  const earned = earnedIds(successCount);
-  const orderedEarned = orderedBadgeConcepts(successCount).filter(concept => concept.sourceId && earned.has(concept.sourceId));
+  const [rewardSnapshot, setRewardSnapshot] = useState<RewardSnapshot | null>(null);
+  const [PhaserWorld, setPhaserWorld] = useState<ComponentType<{ embedded?: boolean }> | null>(null);
+  const rewardDebug = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('rewardDebug') === '1';
   void partyCount;
   void onPlay;
-  return <div className="lxp-secret">
-    <header className="lxp-secret__adventure-heading">
-      <span>두근두근 신나는 탐험!</span>
-      <h2 id="lxp-secret-title">피키와 함께 떠나는 모험 대장전</h2>
-      <p>내가 해 본 놀이가 모험길에 남아요.</p>
-    </header>
+  useEffect(() => {
+    let active = true;
+    let eventRevision = 0;
+    const read = async () => {
+      const revision = eventRevision;
+      const snapshot = await learningRecordingService.readRewards();
+      if (active && revision === eventRevision && snapshot) setRewardSnapshot(snapshot);
+    };
+    const onUpdated = (event: Event) => {
+      const snapshot = (event as CustomEvent<RewardSnapshot>).detail;
+      if (snapshot && typeof snapshot === 'object') {
+        eventRevision += 1;
+        setRewardSnapshot(snapshot);
+      }
+    };
+    window.addEventListener('pikipick:rewards-updated', onUpdated);
+    void read();
+    return () => {
+      active = false;
+      window.removeEventListener('pikipick:rewards-updated', onUpdated);
+    };
+  }, []);
+  const orderedEarned = useMemo(() => {
+    const earnedSlugs = new Set((rewardSnapshot?.badges ?? []).map(badge => badge.slug));
+    return badgeArtworkCatalog.filter(artwork => earnedSlugs.has(artwork.ruleSlug));
+  }, [rewardSnapshot]);
+  useEffect(() => {
+    let active = true;
+    void import('./SecretLandPhaserScene').then(module => {
+      if (active) setPhaserWorld(() => module.SecretLandPhaserScene);
+    });
+    return () => { active = false; };
+  }, []);
+  return <div className={`lxp-secret lxp-secret--phaser-world${rewardDebug ? ' lxp-secret--reward-debug' : ''}`}>
     <div className="lxp-secret__top">
-      <section className="lxp-secret__treasure-display" aria-label="내가 발견한 보물">
-        <span className="lxp-secret__treasure-art-slot" aria-hidden="true"><TreasureAttraction /></span>
-        <span className="lxp-secret__treasure-heading"><strong>내가 발견한 보물</strong><small>소중한 보물이 반짝여요</small></span>
-      </section>
-      <MagicBadgeBook concepts={orderedEarned} onOpen={onBadges} />
+        <section className="lxp-secret__treasure-display" aria-label="내 보물">
+          <span className="lxp-secret__treasure-art-slot" aria-hidden="true"><TreasureAttraction /></span>
+          <span className="lxp-secret__treasure-heading"><strong>내 보물</strong><small>새 배지를 찾아봐요</small></span>
+        </section>
+        <MagicBadgeBook earnedArtworks={orderedEarned} onOpen={onBadges} />
     </div>
-    <section className="lxp-secret__map" aria-labelledby="lxp-secret-title"><LivingPath successCount={successCount} roundCount={roundCount} /></section>
-    <div className="lxp-secret__bottom"><section className="lxp-secret__story"><span aria-hidden="true">🌿</span><div><span>조금만 더 노력하면!</span><h2>다음 목표는 아직 정하지 않았어요</h2><p>기록이 충분해지면 다음 경험을 연결해 보여 줄게요.</p></div></section><PlayMemoryCard successCount={successCount} roundCount={roundCount} /></div>
+    <section className="lxp-secret__map" aria-label="피키픽 비밀나라 탐험길">
+      {PhaserWorld
+        ? <PhaserWorld embedded />
+        : <div className="lxp-secret__map-loading" role="status">탐험길을 불러오고 있어요.</div>}
+    </section>
+    <div className="lxp-secret__bottom"><UnlockGoalCard /><PlayMemoryCard successCount={successCount} roundCount={roundCount} /></div>
   </div>;
 }
 

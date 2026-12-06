@@ -1,0 +1,6 @@
+.game-badge-notice { position: fixed; z-index: 120; top: max(0.5rem, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; padding: .35rem .8rem; border: 2px solid #e9c977; border-radius: 1rem; background: #fff9e9; color: #65432e; box-shadow: 0 4px 18px #66420f44; pointer-events: none; animation: game-badge-arrive .3s ease-out; }
+.game-badge-notice__glow { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; background: radial-gradient(circle, #fff1a9 30%, transparent 72%); }
+.game-badge-notice img { width: 3rem; height: 3rem; object-fit: contain; }
+.game-badge-notice strong, .game-badge-notice small { display: block; }
+@keyframes game-badge-arrive { from { opacity: 0; transform: translate(-50%, -.4rem) scale(.92); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .game-badge-notice { animation: none; } }

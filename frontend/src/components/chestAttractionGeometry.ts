@@ -8,8 +8,8 @@ export const CHEST_ARTBOARD = Object.freeze({ width: 1254, height: 1254 });
  */
 export const CHEST_LAYOUT = Object.freeze({
   frame: Object.freeze({ width: 1254, height: 1500 }),
-  // Alpha-128 bounds of the closed master PNG in the shared frame.
-  closedAlphaBounds: Object.freeze({ x: 118, y: 188, width: 1016, height: 846 }),
+  // Alpha-128 union of the closed lid and body after their +260px frame offset.
+  closedAlphaBounds: Object.freeze({ x: 113, y: 445, width: 1028, height: 851 }),
   bodyOffset: Object.freeze({ x: 0, y: 260 }),
   closedLidPivot: Object.freeze({ x: 627, y: 444 }),
   openLidSourceHinge: Object.freeze({ x: 627, y: 900 }),
@@ -67,6 +67,7 @@ export function getChestClosedAlphaTransform(
   width: number,
   height: number,
   targetAlphaWidth = 158,
+  bottomInset = 0,
 ): ContainTransform {
   const bounds = CHEST_LAYOUT.closedAlphaBounds;
   const alphaWidth = Math.min(targetAlphaWidth, Math.max(1, width - 16));
@@ -74,7 +75,7 @@ export function getChestClosedAlphaTransform(
   return {
     scale,
     x: (width - alphaWidth) / 2 - bounds.x * scale,
-    y: height - (bounds.y + bounds.height) * scale,
+    y: height - Math.max(0, bottomInset) - (bounds.y + bounds.height) * scale,
   };
 }
 

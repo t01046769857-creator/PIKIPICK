@@ -1,0 +1,320 @@
+﻿# PIKIPICK 학습 놀이 정답 검증 원본
+
+========== frontend/src/game/learning/mukJjiPpa.ts ==========
+import type { Gesture } from '../types';
+import type { LearningLevelConfig } from './types';
+
+export type MukPhase = 'RPS' | 'ATTACK' | 'MATCH' | 'DUEL';
+export interface MukProblem {
+  id: string;
+  level: number;
+  ruleId: string;
+  phase: MukPhase;
+  opponent: Gesture;
+  attacker: 'CHILD' | 'PIKI';
+}
+
+export const mukLevels: readonly LearningLevelConfig[] = [
+  { id: 1, title: '이기는 손 찾기', ruleId: 'muk-rps', warmup: true },
+  { id: 2, title: '공격권 알아보기', ruleId: 'muk-attack' },
+  { id: 3, title: '같은 손이면 승리', ruleId: 'muk-match' },
+  { id: 4, title: '묵찌빠 대결', ruleId: 'muk-duel' },
+];
+
+const gestures: readonly Gesture[] = ['ROCK', 'SCISSORS', 'PAPER'];
+const beats: Record<Gesture, Gesture> = { ROCK: 'SCISSORS', SCISSORS: 'PAPER', PAPER: 'ROCK' };
+
+export function createMukProblem(level: number, index: number): MukProblem {
+  const opponent = gestures[index % gestures.length];
+  const phase: MukPhase = level === 1 ? 'RPS' : level === 2 ? 'ATTACK' : level === 3 ? 'MATCH' : 'DUEL';
+  return { id: `muk-${level}-${index}`, level, ruleId: mukLevels[Math.min(level, mukLevels.length) - 1].ruleId, phase, opponent, attacker: index % 2 === 0 ? 'CHILD' : 'PIKI' };
+}
+
+export function correctMukChoice(problem: MukProblem): Gesture {
+  if (problem.phase === 'MATCH' || problem.phase === 'DUEL') return problem.opponent;
+  return beats[problem.opponent];
+}
+
+export function judgeMukProblem(problem: MukProblem, choice: Gesture): boolean {
+  return choice === correctMukChoice(problem);
+}
+
+export function gestureName(gesture: Gesture): string {
+  return gesture === 'ROCK' ? '바위' : gesture === 'SCISSORS' ? '가위' : '보';
+}
+
+========== frontend/src/game/learning/counting.ts ==========
+import type { LearningLevelConfig } from './types';
+
+export interface CountingItem { id: number; x: number; y: number; color: string; }
+export interface CountingProblem {
+  id: string;
+  level: number;
+  ruleId: string;
+  target: number;
+  items: CountingItem[];
+  options: number[];
+  usesHands: boolean;
+}
+
+export const countingLevels: readonly LearningLevelConfig[] = [
+  { id: 1, title: '0부터 10까지 세기', ruleId: 'count-0-10', warmup: true },
+  { id: 2, title: '11부터 20까지 세기', ruleId: 'count-11-20' },
+  { id: 3, title: '21부터 30까지 세기', ruleId: 'count-21-30' },
+  { id: 4, title: '31부터 50까지 세기', ruleId: 'count-31-50' },
+];
+
+const colors = ['#f3a66f', '#f3c96b', '#83b99a', '#8db5df', '#d88bb0'];
+
+function rangeForLevel(level: number): [number, number] {
+  if (level <= 1) return [0, 10];
+  if (level === 2) return [11, 20];
+  if (level === 3) return [21, 30];
+  return [31, 50];
+}
+
+export function createCountingProblem(level: number, index: number): CountingProblem {
+  const [min, max] = rangeForLevel(level);
+  const target = min + ((index * 3 + level) % (max - min + 1));
+  const columns = level >= 4 ? 10 : level >= 3 ? 8 : 5;
+  const items = Array.from({ length: target }, (_, itemIndex) => ({
+    id: itemIndex,
+    x: 8 + (itemIndex % columns) * (84 / Math.max(1, columns - 1)),
+    y: 12 + Math.floor(itemIndex / columns) * (76 / Math.max(1, Math.ceil(target / columns))),
+    color: colors[itemIndex % colors.length],
+  }));
+  const options = [...new Set([target, Math.max(min, target - 1), Math.min(max, target + 1), Math.min(max, target + 2)])].sort((a, b) => a - b);
+  return { id: `count-${level}-${index}`, level, ruleId: countingLevels[Math.min(level, countingLevels.length) - 1].ruleId, target, items, options, usesHands: level === 1 && target <= 10 };
+}
+
+export function isCountingAnswer(problem: CountingProblem, value: number): boolean {
+  return problem.target === value;
+}
+
+========== frontend/src/game/learning/numbers.ts ==========
+import type { LearningLevelConfig } from './types';
+
+export type NumberProblemKind = 'MISSING' | 'COMPARE' | 'ADD' | 'SUBTRACT' | 'MIXED';
+export interface NumberProblem {
+  id: string;
+  level: number;
+  ruleId: string;
+  kind: NumberProblemKind;
+  left: number;
+  right: number;
+  answer: number;
+  missing?: number;
+  operator?: '+' | '-';
+  options: number[];
+}
+
+export const numberLevels: readonly LearningLevelConfig[] = [
+  { id: 1, title: '빠진 숫자 찾기', ruleId: 'number-order', warmup: true },
+  { id: 2, title: '큰 수와 작은 수', ruleId: 'number-compare' },
+  { id: 3, title: '그림으로 더하기', ruleId: 'number-add' },
+  { id: 4, title: '그림으로 빼기', ruleId: 'number-subtract' },
+  { id: 5, title: '숫자 섞어 보기', ruleId: 'number-mixed' },
+];
+
+function options(answer: number): number[] {
+  return [...new Set([answer, Math.max(0, answer - 1), answer + 1, answer + 2])].sort((a, b) => a - b);
+}
+
+export function createNumberProblem(level: number, index: number): NumberProblem {
+  if (level === 1) {
+    const missing = 2 + ((index * 2) % 7);
+    return { id: `number-${level}-${index}`, level, ruleId: 'number-order', kind: 'MISSING', left: missing - 1, right: missing + 1, missing, answer: missing, options: options(missing) };
+  }
+  if (level === 2) {
+    const left = 3 + ((index * 3) % 8);
+    const right = 2 + ((index * 5) % 9);
+    const answer = left === right ? left : Math.max(left, right);
+    return { id: `number-${level}-${index}`, level, ruleId: 'number-compare', kind: 'COMPARE', left, right, answer, options: options(answer) };
+  }
+  if (level === 3) {
+    const left = 1 + (index % 5);
+    const right = 1 + ((index + 2) % 5);
+    const answer = left + right;
+    return { id: `number-${level}-${index}`, level, ruleId: 'number-add', kind: 'ADD', left, right, answer, operator: '+', options: options(answer) };
+  }
+  if (level === 4) {
+    const left = 4 + (index % 6);
+    const right = 1 + ((index + 1) % Math.min(4, left));
+    const answer = left - right;
+    return { id: `number-${level}-${index}`, level, ruleId: 'number-subtract', kind: 'SUBTRACT', left, right, answer, operator: '-', options: options(answer) };
+  }
+  const left = 2 + (index % 7);
+  const right = 1 + ((index * 2) % 5);
+  const subtract = index % 2 === 0;
+  const answer = subtract ? left - right : left + right;
+  return { id: `number-${level}-${index}`, level, ruleId: 'number-mixed', kind: 'MIXED', left, right, answer, operator: subtract ? '-' : '+', options: options(answer) };
+}
+
+export function isNumberAnswer(problem: NumberProblem, value: number): boolean {
+  return value === problem.answer;
+}
+
+========== frontend/src/game/learning/patterns.ts ==========
+import type { LearningLevelConfig } from './types';
+
+export type PatternSymbol = '●' | '■' | '▲' | '★';
+export interface PatternProblem {
+  id: string;
+  level: number;
+  ruleId: string;
+  sequence: PatternSymbol[];
+  answer: PatternSymbol;
+  options: PatternSymbol[];
+  blankCount: number;
+}
+
+export const patternLevels: readonly LearningLevelConfig[] = [
+  { id: 1, title: '같은 그림 찾기', ruleId: 'pattern-match', warmup: true },
+  { id: 2, title: 'AB 반복', ruleId: 'pattern-ab' },
+  { id: 3, title: 'AAB·ABB·ABC', ruleId: 'pattern-abc' },
+  { id: 4, title: '색과 모양 순서', ruleId: 'pattern-complex' },
+  { id: 5, title: '빈칸 여러 개 채우기', ruleId: 'pattern-memory' },
+];
+
+const symbols: readonly PatternSymbol[] = ['●', '■', '▲', '★'];
+
+export function createPatternProblem(level: number, index: number): PatternProblem {
+  const first = symbols[index % 3];
+  const second = symbols[(index + 1) % 3];
+  const third = symbols[(index + 2) % 3];
+  let base: PatternSymbol[];
+  if (level === 1) base = [first, first, '★'];
+  else if (level === 2) base = [first, second, first, second, '★'];
+  else if (level === 3) base = [first, first, second, first, first, second, '★'];
+  else if (level === 4) base = [first, second, third, first, second, '★'];
+  else base = [first, second, first, second, first, '★', second];
+  const answer = level === 1 ? first : level === 2 ? second : level === 3 ? second : level === 4 ? third : second;
+  const options = [answer, first, second, third].filter((item, optionIndex, list) => list.indexOf(item) === optionIndex && optionIndex < 4) as PatternSymbol[];
+  return { id: `pattern-${level}-${index}`, level, ruleId: patternLevels[Math.min(level, patternLevels.length) - 1].ruleId, sequence: base, answer, options, blankCount: level === 5 ? 2 : 1 };
+}
+
+export function isPatternAnswer(problem: PatternProblem, value: PatternSymbol): boolean {
+  return value === problem.answer;
+}
+
+========== BACKEND VALIDATE_EVENT ==========
+
+> backend\main.py:338:def version_config(version: ActivityVersion):
+  backend\main.py:339:    if not isinstance(version.config, dict):
+  backend\main.py:340:        raise HTTPException(503, "Activity version configuration is invalid")
+  backend\main.py:341:    for key in ("modes", "event_types"):
+  backend\main.py:342:        if key in version.config and (not isinstance(version.config[key], list)
+  backend\main.py:343:            or not all(isinstance(value, str) for value in version.config[key])):
+  backend\main.py:344:            raise HTTPException(503, "Activity version configuration is invalid")
+  backend\main.py:345:    return version.config
+  backend\main.py:346:
+  backend\main.py:347:
+> backend\main.py:348:def validate_event(payload: EventCreate, session: PlaySession, activity: Activity, version: ActivityVersion):
+  backend\main.py:349:    config = version_config(version)
+  backend\main.py:350:    if payload.event_type not in config.get("event_types", [payload.event_type]):
+  backend\main.py:351:        raise HTTPException(422, "Event type is not enabled for this activity version")
+  backend\main.py:352:    content = get_content(activity.slug)
+  backend\main.py:353:    if content and content.status == "PLAYABLE" and payload.event_type not in content.event_types:
+  backend\main.py:354:        raise HTTPException(422, f"Unsupported {activity.slug} event type")
+  backend\main.py:355:    if payload.event_type == "session_ended":
+  backend\main.py:356:        if payload.success is not None:
+  backend\main.py:357:            raise HTTPException(422, "Session end must not contain a round result")
+  backend\main.py:358:        return
+  backend\main.py:359:    if activity.slug == "rock-paper-scissors" and payload.event_type == "round_result":
+  backend\main.py:360:        detail = payload.details
+  backend\main.py:361:        gestures = {"ROCK", "SCISSORS", "PAPER"}
+  backend\main.py:362:        player, opponent = detail.get("player"), detail.get("opponent")
+  backend\main.py:363:        if not isinstance(player, str) or not isinstance(opponent, str) or player not in gestures or opponent not in gestures:
+  backend\main.py:364:            raise HTTPException(422, "A round needs valid player and opponent gestures")
+  backend\main.py:365:        if detail.get("mode") != session.mode or payload.round_index is None:
+  backend\main.py:366:            raise HTTPException(422, "Round mode and index must match the session")
+  backend\main.py:367:        win = {"ROCK": "SCISSORS", "SCISSORS": "PAPER", "PAPER": "ROCK"}[player] == opponent
+  backend\main.py:368:        expected = win if session.mode == "WIN" else player != opponent and not win if session.mode == "LOSE" else player == opponent
+  backend\main.py:369:        if payload.success is not expected:
+  backend\main.py:370:            raise HTTPException(422, "Round result is inconsistent with its gestures and mode")
+  backend\main.py:371:
+  backend\main.py:372:
+  backend\main.py:373:def create_app(database: Database | None = None, book_service: BookRecommendationService | None = None,
+  backend\main.py:374:               rag_service: NuriRagService | None = None):
+  backend\main.py:375:    db_service = database or Database()
+  backend\main.py:376:    books = book_service or BookRecommendationService(Data4LibraryClient(db_service.settings or Settings.from_env()))
+  backend\main.py:377:    rag = rag_service or NuriRagService(db_service.settings or Settings.from_env())
+  backend\main.py:378:
+  backend\main.py:379:    @asynccontextmanager
+  backend\main.py:380:    async def lifespan(application: FastAPI):
+  backend\main.py:381:        try:
+  backend\main.py:382:            await run_in_threadpool(db_service.check_connection)
+  backend\main.py:383:            logger.info("Database connection check succeeded")
+  backend\main.py:384:        except (ConfigurationError, SQLAlchemyError, OSError) as error:
+  backend\main.py:385:            log_failure(error)
+  backend\main.py:386:            logger.warning("API remains available; database routes will return 503 until configured")
+  backend\main.py:387:        yield
+  backend\main.py:388:        db_service.close()
+  backend\main.py:389:
+  backend\main.py:390:    application = FastAPI(title="PIKIPICK API", version="0.1.0", lifespan=lifespan)
+  backend\main.py:391:    application.state.database = db_service
+  backend\main.py:392:    application.state.books = books
+  backend\main.py:393:    application.state.rag = rag
+  backend\main.py:394:    application.add_middleware(CORSMiddleware,
+  backend\main.py:395:        allow_origins=list((db_service.settings or Settings()).cors_origins),
+  backend\main.py:396:        allow_credentials=False, allow_methods=["GET", "POST", "OPTIONS"],
+  backend\main.py:397:        allow_headers=["Content-Type", "Authorization"])
+  backend\main.py:398:
+  backend\main.py:399:    @application.exception_handler(RequestValidationError)
+  backend\main.py:400:    async def validation_error(_request, error):
+  backend\main.py:401:        # Pydantic은 일반적으로 잘못된 입력을 그대로 돌려준다. 토큰이나 임의 상세 정보는 절대 다시 노출하지 않는다.
+  backend\main.py:402:        return JSONResponse(status_code=422, content={"detail": [
+  backend\main.py:403:            {"loc": list(item["loc"]), "type": item["type"], "msg": item["msg"]}
+  backend\main.py:404:            for item in error.errors()]})
+  backend\main.py:405:
+  backend\main.py:406:    @application.exception_handler(ConfigurationError)
+  backend\main.py:407:    async def configuration_error(_request, error):
+  backend\main.py:408:        log_failure(error)
+  backend\main.py:409:        return JSONResponse(status_code=503, content={"detail": "Database is not configured", "code": "database_not_configured"})
+  backend\main.py:410:
+  backend\main.py:411:    @application.exception_handler(SQLAlchemyError)
+  backend\main.py:412:    async def database_error(_request, error):
+  backend\main.py:413:        log_failure(error)
+  backend\main.py:414:        status = 409 if isinstance(error, IntegrityError) else 503
+  backend\main.py:415:        return JSONResponse(status_code=status, content={"detail": "Database operation could not be completed", "code": "constraint_conflict" if status == 409 else failure_category(error)})
+  backend\main.py:416:
+  backend\main.py:417:    @application.exception_handler(BookApiError)
+  backend\main.py:418:    async def book_api_error(_request, error):
+  backend\main.py:419:        status = 429 if error.code == "book_api_rate_limited" else 422 if error.code == "book_activity_not_supported" else 503
+  backend\main.py:420:        return JSONResponse(status_code=status, content={"detail": "Book recommendation service is unavailable", "code": error.code})
+  backend\main.py:421:
+  backend\main.py:422:    @application.exception_handler(RagError)
+  backend\main.py:423:    async def rag_error(_request, error):
+  backend\main.py:424:        status = 404 if error.code == "rag_not_indexed" else 422 if error.code in {"rag_pdf_missing", "rag_pdf_text_unusable"} else 503
+  backend\main.py:425:        return JSONResponse(status_code=status, content={"detail": "Nuri curriculum RAG is unavailable", "code": error.code})
+  backend\main.py:426:
+  backend\main.py:427:    @application.middleware("http")
+  backend\main.py:428:    async def no_cache_and_body_limit(request: Request, call_next):
+  backend\main.py:429:        length = request.headers.get("content-length")
+  backend\main.py:430:        if length and (not length.isdigit() or int(length) > 32768):
+  backend\main.py:431:            return JSONResponse(status_code=413, content={"detail": "Request body exceeds 32 KiB"})
+  backend\main.py:432:        # Content-Length가 없는 청크 요청도 제한한다.
+  backend\main.py:433:        if request.method == "POST":
+  backend\main.py:434:            body = bytearray()
+  backend\main.py:435:            async for chunk in request.stream():
+  backend\main.py:436:                body.extend(chunk)
+  backend\main.py:437:                if len(body) > 32768:
+  backend\main.py:438:                    return JSONResponse(status_code=413, content={"detail": "Request body exceeds 32 KiB"})
+  backend\main.py:439:            request._body = bytes(body)
+  backend\main.py:440:        response = await call_next(request)
+  backend\main.py:441:        response.headers["Cache-Control"] = "no-store"
+  backend\main.py:442:        return response
+  backend\main.py:443:
+  backend\main.py:444:    def get_db():
+  backend\main.py:445:        db_service.require_engine()
+  backend\main.py:446:        with db_service.session_factory() as session:
+  backend\main.py:447:            yield session
+  backend\main.py:448:
+  backend\main.py:449:    @application.get("/health")
+  backend\main.py:450:    def health():
+  backend\main.py:451:        return {"status": "ok", "service": "pikipick-api"}
+  backend\main.py:452:
+  backend\main.py:453:    @application.get("/health/db")
+
+
+

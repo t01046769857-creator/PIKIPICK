@@ -27,6 +27,7 @@ const defaultActivities: readonly ActivityItem[] = [
   { id: 'NUMBER', title: '숫자 놀이', status: 'READY', illustration: 'NUMBER', pictureLabel: '숫자의 관계를 살펴보는 그림', tone: 'lemon' },
   { id: 'PATTERN', title: '패턴·순서 놀이', status: 'READY', illustration: 'PATTERN', pictureLabel: '색과 모양이 반복되는 순서 그림', tone: 'lilac' },
   { id: 'PICTURE_BOOK', title: '독서', status: 'COMING_SOON', illustration: 'PICTURE_BOOK', pictureLabel: '피키와 함께 그림책을 읽는 놀이 그림', tone: 'rose' },
+  { id: 'IMAGINATION', title: '상상 표현 놀이', status: 'READY', illustration: 'IMAGINATION', pictureLabel: '피키와 함께 만드는 창작 작품 놀이', tone: 'rose' },
 ];
 export { defaultActivities as activities };
 
@@ -81,7 +82,9 @@ export function ActivitySelection({ onSelect }: { onSelect: (activity: ActivityI
     void fetchContentCatalog().then(catalog => { if (active && catalog) setVisibleActivities(applyCatalog(defaultActivities, catalog)); });
     return () => { active = false; };
   }, []);
-  const activities = visibleActivities;
+  // Imagination has its own entry in the main menu; keep it in the shared
+  // catalogue while excluding the duplicate card from this selection screen.
+  const activities = visibleActivities.filter(activity => activity.id !== 'IMAGINATION');
   return <div className="activity-selection">
     <div className="activity-selection__heading">
       <PikiCharacter expression="basicGreeting" size="medium" className="activity-selection__piki" />

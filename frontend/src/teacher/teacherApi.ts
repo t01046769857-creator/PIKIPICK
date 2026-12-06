@@ -1,3 +1,4 @@
+import { apiBase } from '../apiBase';
 export type TeacherChild = { id: string; age_band: number | null; assigned_at: string };
 export type TeacherDashboardData = {
   child: { id: string; age_band: number | null };
@@ -23,7 +24,6 @@ export type TeacherDashboardData = {
 };
 
 const tokenKey = 'pikipick.teacher.access-token.v1';
-const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 
 function token() { return sessionStorage.getItem(tokenKey); }
 

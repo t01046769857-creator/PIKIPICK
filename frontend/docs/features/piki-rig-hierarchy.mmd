@@ -1,0 +1,33 @@
+flowchart TB
+  ROOT["Root / ground-contact anchor<br/>경로 위치 + tangent"]
+  PELVIS["Pelvis / hip pivot"]
+  TORSO["Torso + scarf"]
+  HEAD["Head shell / neck pivot"]
+  FACE["Side face overlay<br/>(optional expression set)"]
+  HAT["Hat + goggles"]
+  BACK["Backpack / rear props"]
+  LANTERN["Lantern / sway pivot"]
+  FARARM["Far upper arm → forearm → hand"]
+  NEARARM["Near upper arm → forearm → hand"]
+  FARLEG["Far thigh → shin → boot"]
+  NEARLEG["Near thigh → shin → boot"]
+
+  ROOT --> PELVIS
+  PELVIS --> TORSO
+  TORSO --> HEAD
+  HEAD --> FACE
+  HEAD --> HAT
+  TORSO --> BACK
+  BACK --> LANTERN
+  TORSO --> FARARM
+  TORSO --> NEARARM
+  PELVIS --> FARLEG
+  PELVIS --> NEARLEG
+
+  subgraph DRAW["Draw order: back → front (initial side view; provisional)"]
+    D1["Backpack"] --> D2["Far leg"] --> D3["Far arm"] --> D4["Pelvis"] --> D5["Near leg"] --> D6["Torso + scarf"] --> D7["Near arm + hand"] --> D8["Lantern"] --> D9["Head → face → hat"]
+  end
+
+  C1["Pose contact metadata: nearSole / farSole / supportFoot"] -. "world contact mapping" .-> ROOT
+  NOTE["All pivots are first-pass coordinates on the 1536×1536 authoring board. Finalize only after approving the side-view master."]
+  ROOT -.-> NOTE

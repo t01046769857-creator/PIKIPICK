@@ -1,0 +1,51 @@
+{
+  "source": "frontend/src/assets/characters/piki/adventure/piki-explorer-idle-front.png",
+  "sourceSize": [
+    1312,
+    1199
+  ],
+  "alphaBoundsThreshold16": [
+    156,
+    14,
+    1153,
+    1191
+  ],
+  "canvas": [
+    1254,
+    1254
+  ],
+  "targetVisibleHeight": 1100,
+  "footSoleBaselineY": 1198,
+  "uniformScale": 0.93457944,
+  "sourceToArtboard": {
+    "xScale": 0.93457944,
+    "yScale": 0.93457944,
+    "offsetX": 15.3178,
+    "offsetY": 84.9159
+  },
+  "split": {
+    "bodyCutY": 1036,
+    "legDividerX": 650
+  },
+  "layers": [
+    "left-leg-aligned.png",
+    "right-leg-aligned.png",
+    "body-no-legs-aligned.png"
+  ],
+  "pivots": {
+    "leftHip": [
+      542.42,
+      1104.54
+    ],
+    "rightHip": [
+      697.56,
+      1104.54
+    ]
+  },
+  "status": "DEV_CUTOUT_PREVIEW_NOT_RIG_APPROVED",
+  "notes": [
+    "Whole lower-leg cutouts derived by pixel masks from the approved source; no source pixels repainted.",
+    "Common scale, artboard and sole baseline used for comparison.",
+    "Hip pivots are visual estimates only. No knee/shin segmentation, IK, or validated foot locking."
+  ]
+}

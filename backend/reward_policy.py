@@ -29,11 +29,11 @@ THEMES = (
 # they are not active database values. The B option below is the current
 # review baseline and must be approved separately before any seed/activation.
 PROPOSED_THEME_REQUIREMENTS = {
-    "sprout-hill": 0,
-    "magic-spring": 1,
-    "rainbow-bridge": 2,
-    "cloud-garden": 3,
-    "starlight-palace": 4,
+    "sprout-hill": 4,
+    "magic-spring": 8,
+    "rainbow-bridge": 11,
+    "cloud-garden": 21,
+    "starlight-palace": 34,
 }
 
 THEME_THRESHOLD_OPTIONS = {
@@ -112,18 +112,10 @@ def calculate_theme_states(
 
         stored = theme.slug in persisted_unlocks
 
-        if index == 0:
-            unlocked = True
-        else:
-            unlocked = (
-                preceding_unlocked
-                and rule_active
-                and stored
-            )
+        unlocked = preceding_unlocked and rule_active and stored
 
         eligible = (
-            index > 0
-            and preceding_unlocked
+            preceding_unlocked
             and rule_active
             and earned_badge_count >= required
         )

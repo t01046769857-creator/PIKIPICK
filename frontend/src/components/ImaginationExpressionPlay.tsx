@@ -1,293 +1,240 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { PikiHand } from './PikiHand';
-import type { Gesture } from '../game/types';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { PikiCharacter } from './PikiCharacter';
+import { numberPaintPalette } from '../creative/palette';
+import { gridLine, gridPointFromClientPosition, type GridPoint } from '../creative/pointer';
+import { readCreativeArtworks, writeCreativeArtworks } from '../creative/serializer';
+import { useCreativeDocument } from '../creative/useCreativeDocument';
+import { learningRecordingService } from '../game/learning/learningApiRecorder';
+import { CreativeSceneArtwork } from './CreativeSceneArtwork';
+import { CreativeSceneEditor } from './CreativeSceneEditor';
+import type { CreativeActivityKind, CreativeArtwork, CreativeDocument, CreativeSceneDocument, NumberPaintDocument } from '../creative/types';
+import numberColoringCard from '../assets/imagination/expression-cards-v1/01-number-coloring.png';
+import shapeImaginationCard from '../assets/imagination/expression-cards-v1/02-shape-imagination.png';
+import mirrorDrawingCard from '../assets/imagination/expression-cards-v1/03-mirror-drawing.png';
+import patternWorkshopCard from '../assets/imagination/expression-cards-v1/04-pattern-workshop.png';
+import magicGardenCard from '../assets/imagination/expression-cards-v1/05-magic-garden.png';
+import blockWorkshopCard from '../assets/imagination/expression-cards-v1/06-block-workshop.png';
 import './ImaginationExpressionPlay.css';
-import expressionRps from '../assets/imagination/themes/expression-rps.png';
-import expressionMukjjippa from '../assets/imagination/themes/expression-mukjjippa.png';
-import expressionFingerCount from '../assets/imagination/themes/expression-finger-count.png';
-import expressionNumbers from '../assets/imagination/themes/expression-numbers.png';
-import expressionPatterns from '../assets/imagination/themes/expression-patterns.png';
 
-type Motif = 'STAR' | 'HEART' | 'CIRCLE';
-type Stage = 'SELECT' | 'GESTURE_SELECT' | 'DECORATE' | 'COMPLETE' | 'GALLERY';
-type ExpressionThemeId = 'RPS' | 'MUKJJIPPA' | 'FINGER_COUNT' | 'NUMBERS' | 'PATTERNS';
+type Screen = 'MENU' | 'NUMBER_PAINT' | 'SCENE' | 'GALLERY';
 
-interface Decoration {
-  id: number;
-  x: number;
-  y: number;
+interface StudioActivity {
+  id: CreativeActivityKind;
+  title: string;
+  description: string;
+  image: string;
+  ready: boolean;
+}
+
+const activities: readonly StudioActivity[] = [
+  { id: 'number-paint', title: '알록달록 숫자 그림', description: '숫자와 색으로 그림을 완성해요', image: numberColoringCard, ready: true },
+  { id: 'shape-invention', title: '모양으로 상상하기', description: '모양을 움직여 발명품을 만들어요', image: shapeImaginationCard, ready: true },
+  { id: 'mirror-drawing', title: '거울 속 마법 그림', description: '대칭 그림을 자유롭게 그려요', image: mirrorDrawingCard, ready: true },
+  { id: 'pattern-workshop', title: '반짝반짝 패턴 공방', description: '나만의 반복 무늬와 소리를 만들어요', image: patternWorkshopCard, ready: true },
+  { id: 'magic-garden', title: '나만의 마법 정원', description: '꽃과 나무를 심고 돌봐요', image: magicGardenCard, ready: true },
+  { id: 'block-workshop', title: '똑딱똑딱 블록 공방', description: '블록으로 재미있는 것을 만들어요', image: blockWorkshopCard, ready: true },
+];
+
+const columns = 8;
+const rows = 7;
+const pictureTemplates = {
+  '무지개 연': ['..1111..', '.122221.', '12333321', '.2344432', '..3443..', '..4444..', '...55...'],
+  '꽃 정원': ['...11...', '..1221..', '.123321.', '...44...', '..4444..', '...5.5..', '..55555.'],
+  '작은 자동차': ['........', '..1111..', '.122221.', '33333333', '.444444.', '.4....4.', '........'],
+  '공룡 친구': ['...11...', '..1221..', '.123321.', '12333321', '..4444..', '.4.5.5..', '........'],
+  '바닷속': ['...1....', '..121...', '.12321..', '1233321.', '..4444..', '.5.5.5..', '........'],
+  '우주 로켓': ['...1....', '..121...', '.12321..', '.12321..', '.44444..', '..4.4...', '..5.5...'],
+} as const;
+type NumberMode = 'number' | 'addition' | 'free';
+const equationChoices: Record<number, string[]> = { 5: ['1+4', '2+3', '3+2', '4+1'], 6: ['1+5', '2+4', '3+3', '4+2'], 7: ['2+5', '3+4', '4+3', '5+2'], 8: ['3+5', '4+4', '5+3', '6+2'], 9: ['4+5', '5+4', '6+3', '7+2'] };
+
+function newNumberPaintDocument(title = '무지개 연'): NumberPaintDocument {
+  const now = Date.now();
+  const rowsData = pictureTemplates[title as keyof typeof pictureTemplates] ?? pictureTemplates['무지개 연'];
+  return {
+    schemaVersion: 1, id: `number-paint-${now}`, kind: 'number-paint', title, templateId: `number-paint-${Math.max(0, Object.keys(pictureTemplates).indexOf(title))}`, mode: 'number', columns, rows,
+    cells: rowsData.flatMap((line, row) => Array.from({ length: columns }, (_, column) => ({ id: `${column}-${row}`, column, row, targetNumber: Number(line[column]) || ((row + column) % 5 + 1), color: null }))),
+    createdAt: now, updatedAt: now,
+  };
+}
+
+function artworkFrom(document: NumberPaintDocument, status: CreativeArtwork<NumberPaintDocument>['status']): CreativeArtwork<NumberPaintDocument> {
+  return { id: document.id, status, document, createdAt: document.createdAt, updatedAt: document.updatedAt };
+}
+
+function updateArtworkCollection(current: readonly CreativeArtwork[], artwork: CreativeArtwork) {
+  return [artwork, ...current.filter(item => item.id !== artwork.id)].slice(0, 24);
+}
+
+function NumberPaintCanvas({ document, color, interactive, animated, mode = 'number', onPaint, onGestureStart, onGestureEnd }: {
+  document: NumberPaintDocument;
   color: string;
-  motif: Motif;
-}
-
-interface Artwork {
-  id: string;
-  gesture: Gesture;
-  decorations: Decoration[];
-  createdAt: number;
-}
-
-const artworkStorageKey = 'pikipick.imagination-expression.works.v1';
-const palette = ['#f47a50', '#efb943', '#65a88b', '#6e9ed4', '#b77bd1'];
-const motifs: { id: Motif; label: string; glyph: string }[] = [
-  { id: 'STAR', label: '별 무늬', glyph: '★' },
-  { id: 'HEART', label: '하트 무늬', glyph: '♥' },
-  { id: 'CIRCLE', label: '동그라미 무늬', glyph: '●' },
-];
-const gestureOptions: { id: Gesture; label: string; hint: string }[] = [
-  { id: 'SCISSORS', label: '가위', hint: '두 손가락을 쫙!' },
-  { id: 'ROCK', label: '바위', hint: '단단한 주먹!' },
-  { id: 'PAPER', label: '보', hint: '활짝 편 손!' },
-];
-const themeOptions: { id: ExpressionThemeId; label: string; image: string; implemented: boolean }[] = [
-  { id: 'RPS', label: '손동작 꾸미기', image: expressionRps, implemented: true },
-  { id: 'MUKJJIPPA', label: '묵·찌·빠 표현하기', image: expressionMukjjippa, implemented: false },
-  { id: 'FINGER_COUNT', label: '손가락 수 표현하기', image: expressionFingerCount, implemented: false },
-  { id: 'NUMBERS', label: '숫자로 표현하기', image: expressionNumbers, implemented: false },
-  { id: 'PATTERNS', label: '모양과 순서 표현하기', image: expressionPatterns, implemented: false },
-];
-
-function isGesture(value: unknown): value is Gesture {
-  return value === 'ROCK' || value === 'SCISSORS' || value === 'PAPER';
-}
-
-function isMotif(value: unknown): value is Motif {
-  return value === 'STAR' || value === 'HEART' || value === 'CIRCLE';
-}
-
-function readWorks(): Artwork[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(artworkStorageKey) ?? '[]');
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is Artwork => {
-      if (!item || typeof item !== 'object') return false;
-      const value = item as Partial<Artwork>;
-      return typeof value.id === 'string' && isGesture(value.gesture) && typeof value.createdAt === 'number'
-        && Array.isArray(value.decorations) && value.decorations.every(decoration => {
-          if (!decoration || typeof decoration !== 'object') return false;
-          const itemDecoration = decoration as Partial<Decoration>;
-          return typeof itemDecoration.id === 'number' && typeof itemDecoration.x === 'number'
-            && typeof itemDecoration.y === 'number' && typeof itemDecoration.color === 'string'
-            && isMotif(itemDecoration.motif);
-        });
-    }).sort((left, right) => right.createdAt - left.createdAt);
-  } catch {
-    return [];
-  }
-}
-
-function writeWorks(works: Artwork[]) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(artworkStorageKey, JSON.stringify(works));
-  } catch {
-    // 작품 보관 공간이 부족해도 현재 작품 꾸미기는 계속할 수 있다.
-  }
-}
-
-function motifFor(decoration: Decoration): string {
-  return motifs.find(motif => motif.id === decoration.motif)?.glyph ?? '★';
-}
-
-function ArtworkCanvas({
-  gesture,
-  decorations,
-  interactive,
-  onPlace,
-}: {
-  gesture: Gesture;
-  decorations: Decoration[];
   interactive: boolean;
-  onPlace?: (x: number, y: number) => void;
+  animated: boolean;
+  mode?: NumberMode;
+  onPaint?: (points: GridPoint[]) => void;
+  onGestureStart?: () => void;
+  onGestureEnd?: () => void;
 }) {
-  const paintingRef = useRef(false);
-  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
-
-  const placeFromPointer = (event: PointerEvent<SVGSVGElement>) => {
-    if (!interactive || !onPlace) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = Math.max(18, Math.min(342, ((event.clientX - rect.left) / rect.width) * 360));
-    const y = Math.max(18, Math.min(262, ((event.clientY - rect.top) / rect.height) * 280));
-    const previous = lastPointRef.current;
-    if (previous && Math.hypot(previous.x - x, previous.y - y) < 16) return;
-    lastPointRef.current = { x, y };
-    onPlace(x, y);
+  const lastPoint = useRef<GridPoint | null>(null);
+  const painting = useRef(false);
+  const paintFromPointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (!interactive || !onPaint) return;
+    const grid = event.currentTarget;
+    const rect = grid.getBoundingClientRect();
+    const innerRect = new DOMRect(rect.left + grid.clientLeft, rect.top + grid.clientTop, grid.clientWidth, grid.clientHeight);
+    const point = gridPointFromClientPosition(event.clientX, event.clientY, innerRect, document.columns, document.rows);
+    if (!point) return;
+    onPaint(lastPoint.current ? gridLine(lastPoint.current, point) : [point]);
+    lastPoint.current = point;
   };
 
-  return <div className="imagination-canvas">
-    <svg
-      viewBox="0 0 360 280"
-      className={`imagination-canvas__surface ${interactive ? 'is-interactive' : ''}`}
-      role={interactive ? 'button' : undefined}
-      aria-label={interactive ? '손동작을 꾸밀 공간' : '내가 꾸민 손동작'}
-      onPointerDown={event => {
-        if (!interactive) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        paintingRef.current = true;
-        lastPointRef.current = null;
-        placeFromPointer(event);
-      }}
-      onPointerMove={event => { if (paintingRef.current) placeFromPointer(event); }}
-      onPointerUp={() => { paintingRef.current = false; lastPointRef.current = null; }}
-      onPointerCancel={() => { paintingRef.current = false; lastPointRef.current = null; }}
+  return <div className={`number-paint ${animated ? 'is-animated' : ''}`}>
+    <div
+      className={`number-paint__grid ${interactive ? 'is-interactive' : ''}`}
+      style={{ gridTemplateColumns: `repeat(${document.columns}, minmax(0, 1fr))` }}
+      role="grid"
+      aria-label={`${document.title} 숫자 색칠 그림`}
+      onPointerDown={event => { if (interactive) { event.currentTarget.setPointerCapture(event.pointerId); painting.current = true; lastPoint.current = null; onGestureStart?.(); paintFromPointer(event); } }}
+      onPointerMove={event => { if (painting.current) paintFromPointer(event); }}
+      onPointerUp={() => { painting.current = false; lastPoint.current = null; onGestureEnd?.(); }}
+      onPointerCancel={() => { painting.current = false; lastPoint.current = null; onGestureEnd?.(); }}
     >
-      <defs>
-        <radialGradient id="imagination-paper" cx="50%" cy="38%" r="70%">
-          <stop offset="0" stopColor="#fffdf7" />
-          <stop offset="1" stopColor="#f5e6cf" />
-        </radialGradient>
-        <filter id="imagination-shadow" x="-20%" y="-20%" width="140%" height="150%">
-          <feDropShadow dx="0" dy="7" stdDeviation="7" floodColor="#8a624b" floodOpacity=".18" />
-        </filter>
-      </defs>
-      <rect x="4" y="4" width="352" height="272" rx="30" fill="url(#imagination-paper)" stroke="#e5c9a7" strokeWidth="3" />
-      <path d="M35 224 C92 250 268 250 325 224" fill="none" stroke="#f3d6a4" strokeWidth="5" strokeLinecap="round" />
-      {decorations.map(decoration => <text
-        key={decoration.id}
-        x={decoration.x}
-        y={decoration.y}
-        textAnchor="middle"
-        dominantBaseline="central"
-        className="imagination-decoration"
-        fill={decoration.color}
-        stroke="#fffdf7"
-        strokeWidth="2"
-        paintOrder="stroke"
-        aria-hidden="true"
-      >{motifFor(decoration)}</text>)}
-    </svg>
-    <div className="imagination-canvas__hand" aria-hidden="true" style={{ filter: 'drop-shadow(0 7px 5px #77543b2b)' }}>
-      <PikiHand gesture={gesture} decorative />
+      {document.cells.map(cell => <button
+        key={cell.id} type="button" className={`number-paint__cell ${cell.color ? 'is-painted' : ''}`}
+        style={{ backgroundColor: cell.color ?? '#fffdf7' }}
+        onKeyDown={event => {
+          if (!interactive || (event.key !== 'Enter' && event.key !== ' ')) return;
+          event.preventDefault();
+          onGestureStart?.(); onPaint?.([{ column: cell.column, row: cell.row }]); onGestureEnd?.();
+        }}
+        aria-label={`${cell.targetNumber}번 칸${cell.color ? ', 색칠됨' : ''}`} tabIndex={interactive ? 0 : -1}
+      >{!cell.color && <span>{mode === 'free' ? '' : mode === 'number' ? cell.targetNumber : equationChoices[cell.targetNumber + 4][(cell.row * document.columns + cell.column) % 4]}</span>}</button>)}
     </div>
+    <div className="number-paint__scene" aria-hidden="true"><i className="number-paint__tail" /><i className="number-paint__cloud number-paint__cloud--left" /><i className="number-paint__cloud number-paint__cloud--right" /></div>
+    {interactive && <span className="number-paint__brush" style={{ backgroundColor: color }} aria-hidden="true" />}
   </div>;
 }
 
-export function ImaginationExpressionPlay({ onBack }: { onBack: () => void }) {
-  const [stage, setStage] = useState<Stage>('SELECT');
-  const [theme, setTheme] = useState<ExpressionThemeId | null>(null);
-  const [gesture, setGesture] = useState<Gesture | null>(null);
-  const [decorations, setDecorations] = useState<Decoration[]>([]);
-  const [color, setColor] = useState(palette[0]);
-  const [motif, setMotif] = useState<Motif>('STAR');
-  const [works, setWorks] = useState<Artwork[]>([]);
-  const nextDecorationId = useRef(1);
-
-  useEffect(() => setWorks(readWorks()), []);
-
-  const selectGesture = (nextGesture: Gesture) => {
-    setGesture(nextGesture);
-    setDecorations([]);
-    setStage('DECORATE');
+function NumberPaintEditor({ onBack, initialDocument, onSaved, initialStatus }: {
+  onBack: () => void;
+  initialDocument: NumberPaintDocument;
+  onSaved: (artwork: CreativeArtwork<NumberPaintDocument>) => boolean;
+  initialStatus: CreativeArtwork<NumberPaintDocument>['status'];
+}) {
+  const { document, canRedo, canUndo, redo, replace, undo, update, updateGesture, beginGesture, commitGesture } = useCreativeDocument(initialDocument);
+  const [selectedColor, setSelectedColor] = useState(numberPaintPalette[0]);
+  const [mode, setMode] = useState<NumberMode>(initialDocument.mode ?? 'number');
+  const [completed, setCompleted] = useState(false);
+  const [savedStatus, setSavedStatus] = useState<CreativeArtwork<NumberPaintDocument>['status']>(initialStatus);
+  const [eraser, setEraser] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+  const paintCells = (points: GridPoint[]) => {
+    setSavedStatus('draft');
+    const cellsByPosition = new Set(points.map(point => `${point.column}-${point.row}`));
+    updateGesture(current => {
+      const cells = current.cells.map(cell => {
+        if (!cellsByPosition.has(`${cell.column}-${cell.row}`)) return cell;
+        const nextColor = eraser ? null : mode === 'free' || numberPaintPalette.indexOf(selectedColor) === cell.targetNumber - 1 ? selectedColor.color : null;
+        return cell.color === nextColor ? cell : { ...cell, color: nextColor };
+      });
+      return cells.every((cell, index) => cell === current.cells[index]) ? current : { ...current, cells, updatedAt: Date.now() };
+    });
   };
-
-  const selectTheme = (nextTheme: ExpressionThemeId) => {
-    if (nextTheme !== 'RPS') return;
-    setTheme(nextTheme);
-    setGesture(null);
-    setDecorations([]);
-    setStage('GESTURE_SELECT');
+  const saveArtwork = (status: CreativeArtwork<NumberPaintDocument>['status']) => {
+    const ok = onSaved(artworkFrom(document, status));
+    setSaveMessage(ok ? '작품을 저장했어요!' : '저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.');
+    if (ok) setSavedStatus(status);
+    if (status === 'completed' && ok) setCompleted(true);
   };
+  const paintedCount = document.cells.filter(cell => cell.color).length;
+  const isFinished = paintedCount === document.cells.length;
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSaveMessage(onSaved(artworkFrom(document, savedStatus)) ? '작품이 자동 저장되었어요.' : '자동 저장에 실패했어요. 저장 공간을 확인해 주세요.'), 500);
+    return () => window.clearTimeout(timer);
+  }, [document, savedStatus, onSaved]);
 
-  const placeDecoration = (x: number, y: number) => {
-    setDecorations(current => [...current, { id: nextDecorationId.current++, x, y, color, motif }]);
-  };
-
-  const finishArtwork = () => {
-    if (!gesture) return;
-    const artwork: Artwork = { id: `imagination-${Date.now()}`, gesture, decorations, createdAt: Date.now() };
-    const nextWorks = [artwork, ...works].slice(0, 24);
-    setWorks(nextWorks);
-    writeWorks(nextWorks);
-    setStage('COMPLETE');
-  };
-
-  const openWork = (artwork: Artwork) => {
-    setGesture(artwork.gesture);
-    setDecorations(artwork.decorations);
-    setStage('COMPLETE');
-  };
-
-  if (stage === 'SELECT') return <section className="imagination-play" aria-labelledby="imagination-title">
-    <header className="imagination-play__heading">
-      <span className="imagination-play__eyebrow">내 손동작으로 만드는 작은 작품</span>
-      <h2 id="imagination-title">어떤 표현 주제를 골라 볼까?</h2>
-      <p>마음에 드는 주제를 고르고 나만의 작품을 만들어 봐요.</p>
-    </header>
-    <div className="imagination-theme-grid" role="list" aria-label="상상표현 주제 선택">
-      {themeOptions.map(option => <button
-        key={option.id}
-        type="button"
-        className={`imagination-theme-card ${option.implemented ? 'is-ready' : 'is-coming-soon'}`}
-        onClick={() => selectTheme(option.id)}
-        disabled={!option.implemented}
-        aria-label={`${option.label}${option.implemented ? '' : ' (준비 중)'}`}
-      >
-        <img src={option.image} alt={option.label} />
-        {!option.implemented && <span className="imagination-theme-card__status">준비 중</span>}
-      </button>)}
+  return <section className="creative-studio" aria-labelledby="number-paint-title">
+    <header className="creative-studio__heading"><PikiCharacter expression="curious" size="small" className="creative-studio__piki" /><div><span>첫 번째 창작 놀이</span><h2 id="number-paint-title">알록달록 숫자 그림</h2><p>색을 고르고 숫자 칸을 톡톡 눌러, 나만의 그림을 꾸며 보세요.</p></div><div className="number-paint__preview"><span>작품 미리보기</span><NumberPaintCanvas document={document} color={selectedColor.color} interactive={false} animated={false} mode={mode} /></div></header>
+    <div className="creative-studio__workspace">
+      <aside className="creative-studio__palette" aria-label="색 고르기"><strong>색 고르기</strong><label className="creative-mode"><span>놀이</span><select value={mode} onChange={event => { const nextMode = event.target.value as NumberMode; setMode(nextMode); setSavedStatus('draft'); update(current => ({ ...current, mode: nextMode, updatedAt: Date.now() })); }}><option value="number">숫자로 찾기</option><option value="addition">덧셈으로 찾기</option><option value="free">자유 창작</option></select></label><label className="creative-template"><span>그림 도안</span><select value={document.title} onChange={event => { setMode('number'); setEraser(false); setSavedStatus('draft'); replace(newNumberPaintDocument(event.target.value)); }}>{Object.keys(pictureTemplates).map(title => <option key={title}>{title}</option>)}</select></label><div>{numberPaintPalette.map((item, index) => <button
+        key={item.id} type="button" className={`creative-color ${selectedColor.id === item.id ? 'is-selected' : ''}`}
+        style={{ '--creative-color': item.color } as CSSProperties} onClick={() => setSelectedColor(item)} aria-pressed={selectedColor.id === item.id} aria-label={item.label}
+        ><span>{mode === 'addition' ? index + 5 : index + 1}</span></button>)}</div><button type="button" className={eraser ? 'is-selected' : ''} aria-pressed={eraser} onClick={() => setEraser(value => !value)}>지우개</button><p>색칠한 칸 {paintedCount}개</p></aside>
+      <NumberPaintCanvas document={document} color={selectedColor.color} interactive={!completed} animated={completed} mode={mode} onPaint={paintCells} onGestureStart={beginGesture} onGestureEnd={commitGesture} />
     </div>
-    <div className="imagination-play__actions">
-      <button type="button" className="secondary-action" onClick={() => setStage('GALLERY')}>작품 보기</button>
-      <button type="button" className="text-action" onClick={onBack}>돌아가기</button>
-    </div>
+    <div className="creative-studio__hint" role="status">{saveMessage || (completed ? '무지개 연이 둥실둥실 움직여요!' : isFinished ? '모든 칸을 색칠했어요. 움직여 볼까요?' : '마우스 또는 손가락으로 톡톡 누르거나 쓱 움직여 색칠할 수 있어요.')}</div>
+    <div className="creative-studio__actions">{!completed ? <><button type="button" className="text-action" onClick={undo} disabled={!canUndo}>되돌리기</button><button type="button" className="text-action" onClick={redo} disabled={!canRedo}>다시 하기</button><button type="button" className="secondary-action" onClick={() => replace(newNumberPaintDocument())}>새 그림</button><button type="button" className="primary" onClick={() => saveArtwork('completed')}>움직여 보기</button></> : <><button type="button" className="secondary-action" onClick={() => { setCompleted(false); saveArtwork('draft'); }}>계속 꾸미기</button><button type="button" className="primary" onClick={onBack}>놀이 고르기</button></>}</div>
   </section>;
+}
 
-  if (stage === 'GESTURE_SELECT') return <section className="imagination-play" aria-labelledby="imagination-gesture-title">
-    <header className="imagination-play__heading">
-      <span className="imagination-play__eyebrow">손동작 꾸미기</span>
-      <h2 id="imagination-gesture-title">어떤 손동작을 꾸며 볼까?</h2>
-      <p>가위·바위·보 중 하나를 골라 나만의 그림을 만들어 봐요.</p>
-    </header>
-    <div className="imagination-gesture-grid" role="list" aria-label="꾸밀 손동작 선택">
-      {gestureOptions.map(option => <button key={option.id} type="button" className={`imagination-gesture-card is-${option.id.toLowerCase()}`} onClick={() => selectGesture(option.id)}>
-        <span className="imagination-gesture-card__art"><PikiHand gesture={option.id} decorative /><i className="imagination-pencil" aria-hidden="true" /></span>
-        <strong>{option.label}</strong>
-        <span>{option.hint}</span>
-      </button>)}
-    </div>
-    <div className="imagination-play__actions">
-      <button type="button" className="text-action" onClick={() => { setTheme(null); setStage('SELECT'); }}>주제 다시 고르기</button>
-      <button type="button" className="text-action" onClick={onBack}>돌아가기</button>
-    </div>
+function newSceneDocument(kind: CreativeSceneDocument['kind']): CreativeSceneDocument {
+  const now = Date.now();
+  const title = activities.find(activity => activity.id === kind)?.title ?? '나의 작품';
+  return { schemaVersion: 2, id: `${kind}-${now}`, kind, title, elements: [], settings: { symmetry: 'left-right', pattern: 'ABAB', water: 0, sunlight: 0, growth: 0 }, createdAt: now, updatedAt: now };
+}
+
+function SceneEditor({ initialDocument, initialStatus, onBack, onSaved }: {
+  initialDocument: CreativeSceneDocument;
+  initialStatus: CreativeArtwork<CreativeSceneDocument>['status'];
+  onBack: () => void;
+  onSaved: (artwork: CreativeArtwork<CreativeSceneDocument>) => boolean;
+}) {
+  return <CreativeSceneEditor initialDocument={initialDocument} initialStatus={initialStatus} onBack={onBack} onSaved={onSaved} />;
+}
+function CreativeGallery({ artworks, onBack, onOpen }: {
+  artworks: readonly CreativeArtwork[];
+  onBack: () => void;
+  onOpen: (artwork: CreativeArtwork) => void;
+}) {
+  return <section className="creative-studio" aria-labelledby="creative-gallery-title">
+    <header className="creative-studio__heading"><PikiCharacter expression="successHappy" size="small" className="creative-studio__piki" /><div><span>나의 작품 전시관</span><h2 id="creative-gallery-title">내가 만든 그림</h2><p>완성한 작품을 다시 보고 이어서 꾸밀 수 있어요.</p></div></header>
+    {artworks.length === 0 ? <div className="creative-gallery__empty"><span>▧</span><p>아직 전시할 작품이 없어요.<br />첫 번째 작품을 만들어 볼까요?</p></div> : <div className="creative-gallery" role="list">{artworks.map(artwork => <button type="button" key={artwork.id} className="creative-gallery__item" onClick={() => onOpen(artwork)}>{artwork.document.kind === 'number-paint' ? <NumberPaintCanvas document={artwork.document} color="#000" interactive={false} animated={artwork.status === 'completed'} mode={artwork.document.mode ?? 'number'} /> : <svg className="scene-gallery-preview" viewBox="0 0 100 100"><CreativeSceneArtwork document={artwork.document} /></svg>}<strong>{artwork.document.title}</strong><span>{artwork.status === 'completed' ? '완성 작품' : '이어 만들기'}</span></button>)}</div>}
+    <div className="creative-studio__actions"><button type="button" className="primary" onClick={onBack}>놀이 고르기</button></div>
   </section>;
+}
 
-  if (stage === 'GALLERY') return <section className="imagination-play" aria-labelledby="imagination-gallery-title">
-    <header className="imagination-play__heading">
-      <span className="imagination-play__eyebrow">내가 만든 손동작 그림</span>
-      <h2 id="imagination-gallery-title">작품 보관함</h2>
-      <p>완성한 작품을 다시 보고, 마음에 들면 다시 꾸며 볼 수 있어요.</p>
-    </header>
-    {works.length === 0 ? <div className="imagination-empty"><span aria-hidden="true">✎</span><p>아직 작품이 없어요.<br />손동작을 골라 첫 작품을 만들어 볼까요?</p></div> : <div className="imagination-gallery" role="list" aria-label="완성한 작품 목록">
-      {works.map(work => <button type="button" className="imagination-gallery__item" key={work.id} onClick={() => openWork(work)} aria-label="이 작품 다시 보기">
-        <ArtworkCanvas gesture={work.gesture} decorations={work.decorations} interactive={false} />
-      </button>)}
-    </div>}
-    <div className="imagination-play__actions"><button type="button" className="secondary-action" onClick={() => setStage('SELECT')}>새 작품 만들기</button><button type="button" className="text-action" onClick={onBack}>돌아가기</button></div>
-  </section>;
+export function ImaginationExpressionPlay({ onBack, onMenuStateChange }: { onBack: () => void; onMenuStateChange?: (isMenu: boolean) => void }) {
+  const [screen, setScreen] = useState<Screen>('MENU');
+  const [artworks, setArtworks] = useState<CreativeArtwork[]>(() => readCreativeArtworks());
+  const artworksRef = useRef<CreativeArtwork[]>(artworks);
+  const [editingDocument, setEditingDocument] = useState<NumberPaintDocument>(() => newNumberPaintDocument());
+  const [editingScene, setEditingScene] = useState<CreativeSceneDocument>(() => newSceneDocument('shape-invention'));
+  const [editingStatus, setEditingStatus] = useState<CreativeArtwork['status']>('draft');
+  const persistArtwork = useCallback((artwork: CreativeArtwork): boolean => {
+    const next = updateArtworkCollection(artworksRef.current, artwork);
+    if (!writeCreativeArtworks(next)) return false;
+    artworksRef.current = next;
+    setArtworks(next);
+    const contentCount = artwork.document.kind === 'number-paint'
+      ? artwork.document.cells.filter(cell => cell.color !== null).length
+      : artwork.document.elements.length;
+    learningRecordingService.recordCreativeEvent('creative_work_saved', artwork.document.kind, {
+      id: artwork.id, revision: artwork.document.updatedAt, status: artwork.status, contentCount,
+    });
+    if (artwork.status === 'completed') learningRecordingService.recordCreativeEvent('creative_work_completed', artwork.document.kind, {
+      id: artwork.id, revision: artwork.document.updatedAt, status: artwork.status, contentCount,
+    });
+    return true;
+  }, []);
 
-  if (!gesture) return null;
-  return <section className="imagination-play" aria-labelledby="imagination-editor-title">
-    <header className="imagination-play__heading">
-      <span className="imagination-play__eyebrow">{theme === 'RPS' ? '손동작 꾸미기' : '상상표현놀이'}</span>
-      <h2 id="imagination-editor-title">내 손동작을 멋지게 꾸며요!</h2>
-      <p>색을 고르고, 무늬를 골라 손동작 주변에 톡톡 찍어 보세요.</p>
-    </header>
-    <ArtworkCanvas gesture={gesture} decorations={decorations} interactive={stage === 'DECORATE'} onPlace={placeDecoration} />
-    {stage === 'DECORATE' && <>
-      <div className="imagination-toolbar" aria-label="꾸미기 도구">
-        <div className="imagination-tool-group"><span>색</span>{palette.map(item => <button key={item} type="button" className={`imagination-swatch ${color === item ? 'is-selected' : ''}`} style={{ backgroundColor: item }} onClick={() => setColor(item)} aria-label={`${item} 색상`} />)}</div>
-        <div className="imagination-tool-group"><span>무늬</span>{motifs.map(item => <button key={item.id} type="button" className={`imagination-motif ${motif === item.id ? 'is-selected' : ''}`} onClick={() => setMotif(item.id)} aria-label={item.label}>{item.glyph}</button>)}</div>
-      </div>
-      <div className="imagination-editor-actions">
-        <button type="button" className="text-action" onClick={() => setDecorations(current => current.slice(0, -1))} disabled={decorations.length === 0}>실행 취소</button>
-        <button type="button" className="text-action" onClick={() => setDecorations([])}>다시 시작</button>
-        <button type="button" className="primary" onClick={finishArtwork}>완성!</button>
-      </div>
-    </>}
-    {stage === 'COMPLETE' && <div className="imagination-complete-actions">
-      <p role="status">멋진 작품이 완성됐어요!</p>
-      <div><button type="button" className="secondary-action" onClick={() => setStage('DECORATE')}>다시 꾸미기</button><button type="button" className="secondary-action" onClick={() => setStage('GALLERY')}>작품 보기</button><button type="button" className="text-action" onClick={onBack}>돌아가기</button></div>
-    </div>}
+  const returnToMenu = useCallback(() => {
+    learningRecordingService.close('EXPRESSION');
+    setScreen('MENU');
+  }, []);
+
+  useEffect(() => () => learningRecordingService.close('EXPRESSION'), []);
+
+  useLayoutEffect(() => {
+    onMenuStateChange?.(screen === 'MENU');
+  }, [screen, onMenuStateChange]);
+
+  if (screen === 'NUMBER_PAINT') return <NumberPaintEditor key={editingDocument.id} initialDocument={editingDocument} initialStatus={editingStatus} onSaved={persistArtwork} onBack={returnToMenu} />;
+  if (screen === 'SCENE') return <SceneEditor key={editingScene.id} initialDocument={editingScene} initialStatus={editingStatus} onSaved={persistArtwork} onBack={returnToMenu} />;
+  if (screen === 'GALLERY') return <CreativeGallery artworks={artworks} onBack={returnToMenu} onOpen={artwork => { learningRecordingService.recordCreativeEvent('creative_activity_started', artwork.document.kind); setEditingStatus(artwork.status); if (artwork.document.kind === 'number-paint') { setEditingDocument(artwork.document); setScreen('NUMBER_PAINT'); } else { setEditingScene(artwork.document); setScreen('SCENE'); } }} />;
+  return <section className="creative-studio creative-studio--menu" aria-label="상상 표현 놀이 선택">
+    <header className="creative-studio__hero"><PikiCharacter expression="basicGreeting" size="small" className="creative-studio__hero-piki" /><div><span>오늘은 어떤 작품을 만들까요?</span><p>마음에 드는 그림을 골라 시작해요.</p></div></header>
+    <div className="creative-studio__activity-grid" role="list" aria-label="상상 표현 놀이 고르기">{activities.map(activity => <button key={activity.id} type="button" role="listitem" className="creative-activity-card is-ready" data-activity={activity.id} aria-label={`${activity.title}. ${activity.description}`} onClick={() => { learningRecordingService.recordCreativeEvent('creative_activity_started', activity.id); setEditingStatus('draft'); if (activity.id === 'number-paint') { setEditingDocument(newNumberPaintDocument()); setScreen('NUMBER_PAINT'); } else { setEditingScene(newSceneDocument(activity.id)); setScreen('SCENE'); } }}><img src={activity.image} alt="" aria-hidden="true" /></button>)}</div>
+    <div className="creative-studio__actions"><button type="button" className="primary" onClick={() => setScreen('GALLERY')}>내 작품 보기</button></div>
   </section>;
 }

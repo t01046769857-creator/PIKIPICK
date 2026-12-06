@@ -3,11 +3,13 @@ import argparse
 import hashlib
 import json
 import logging
+import os
 import sys
+from contextlib import nullcontext
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, MetaData, String, Table, inspect, select
-from sqlalchemy.engine import Engine
+from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, MetaData, String, Table, func, inspect, select
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from .database import Database, failure_category, log_failure
@@ -15,7 +17,8 @@ from .models import Activity, ActivityVersion, Base, InstitutionBase, ManagerHom
 from .reward_models import RewardBase, BadgeDefinition, ThemeUnlockRule
 from .reward_policy import PROPOSED_THEME_REQUIREMENTS, THEMES
 from .reward_rules import BADGE_RULES
-from .settings import ConfigurationError
+from .settings import BACKEND_DIR, ConfigurationError, Settings, _same_instance, _tidb_prefix
+from dotenv import dotenv_values
 
 REVISION = "0001_initial_activities"
 TEACHER_LMS_REVISION = "0002_teacher_lms"
@@ -30,6 +33,43 @@ journal = Table("schema_migrations", MetaData(),
 
 class SchemaConflict(Exception):
     pass
+
+
+def refuse_production_mutation(engine: Engine):
+    """Block this module's DDL/seeds; DB privileges remain the primary boundary."""
+    profile = os.getenv('PIKIPICK_ENV', '').strip().lower()
+    if (profile == 'production' or getattr(engine, '_pikipick_profile', None) == 'production'
+            or os.getenv('DB_TARGET_ENV', '').strip().lower() == 'production'):
+        raise ConfigurationError('Production migration and seed operations are disabled')
+    if profile == 'test' or getattr(engine, '_pikipick_profile', None) == 'test':
+        if profile != 'test' or os.getenv('PIKIPICK_TEST_ALLOW_MIGRATIONS') != '1':
+            raise ConfigurationError('Test migrations require explicit authorization')
+        settings = Settings.from_env()
+        if settings.profile != 'test' or (engine.url.host or '').lower() != settings.db_host.lower() or engine.url.port != settings.db_port or engine.url.database != settings.db_name or engine.url.username != settings.db_user:
+            raise ConfigurationError('Test migration target does not match verified configuration')
+        return
+    prod_file = BACKEND_DIR / '.env.production'
+    prod = dotenv_values(prod_file, interpolate=False) if prod_file.is_file() else {}
+    production_hosts = {str(prod.get(k) or '').strip().rstrip('.').lower() for k in ('DB_EXPECTED_HOST', 'DB_HOST')} - {''}
+    if os.getenv('DB_TARGET_ENV', '').strip().lower() == 'production':
+        production_hosts.update({os.getenv(k, '').strip().rstrip('.').lower() for k in ('DB_EXPECTED_HOST', 'DB_HOST')} - {''})
+    target_host = (engine.url.host or '').strip().rstrip('.').lower()
+    if target_host and target_host in production_hosts:
+        # Shared TiDB gateways require independently verified production and
+        # configured development instance identities; unknown targets fail closed.
+        prod_prefix = _tidb_prefix(prod.get('DB_USER'))
+        expected = str(prod.get('DB_EXPECTED_INSTANCE_PREFIX') or '').strip()
+        dev_file = BACKEND_DIR / '.env'
+        dev = dotenv_values(dev_file, interpolate=False) if dev_file.is_file() else {}
+        dev_host = str(dev.get('DB_HOST') or '').strip().rstrip('.').lower()
+        dev_prefix = _tidb_prefix(dev.get('DB_USER'))
+        target_prefix = _tidb_prefix(engine.url.username)
+        if not (target_host.endswith('.tidbcloud.com') and expected and
+                prod_prefix == expected and dev_host == target_host and dev_prefix and
+                target_prefix == dev_prefix and dev_prefix != expected):
+            raise ConfigurationError('Migration target matches configured production host or is ambiguous')
+    elif target_host and any(_same_instance(target_host, engine.url.username, h, prod.get('DB_USER')) for h in production_hosts):
+        raise ConfigurationError('Migration target matches configured production instance')
 
 
 def schema_fingerprint(metadata=Base.metadata):
@@ -202,6 +242,7 @@ def apply_migrations(engine: Engine, *, include_lms: bool = False,
     Optional LMS revisions require an explicit caller decision. The legacy
     institution schema is never selected merely because the LMS is selected.
     """
+    refuse_production_mutation(engine)
     if include_manager_home:
         include_lms = True
     existing = assert_compatible(engine)
@@ -247,6 +288,7 @@ def apply_migrations(engine: Engine, *, include_lms: bool = False,
 
 def seed_activities(engine: Engine):
     """Insert only absent natural keys, preserving every existing title/config."""
+    refuse_production_mutation(engine)
     with engine.begin() as connection:
         activity_id = connection.execute(select(Activity.id).where(Activity.slug == "rock-paper-scissors")).scalar_one_or_none()
         if activity_id is None:
@@ -265,7 +307,8 @@ def seed_activities(engine: Engine):
 
 
 def seed_learning_activities(engine: Engine, *, activate: bool = False):
-    """Add absent learning contracts only; never edits an existing row."""
+    """Add learning contracts and activate existing rows only when requested."""
+    refuse_production_mutation(engine)
     contracts = {
         "muk-jji-ppa": ("묵찌빠", "ATTACK"),
         "finger-count": ("수 세기 놀이", "COUNT"),
@@ -288,45 +331,228 @@ def seed_learning_activities(engine: Engine, *, activate: bool = False):
                     activity_id=activity_id, version="1.0.0", is_active=activate,
                     created_at=utcnow(), config={"modes": [mode],
                         "event_types": ["round_result", "session_ended"], "details_schema_version": 1}))
+            elif activate:
+                connection.execute(Activity.__table__.update()
+                    .where(Activity.id == activity_id)
+                    .values(is_active=True))
+                connection.execute(ActivityVersion.__table__.update()
+                    .where(ActivityVersion.id == version_id)
+                    .values(is_active=True))
 
 
-def seed_reward_catalog(engine: Engine, *, activate: bool = False):
-    """Insert the review-approved catalogue without changing existing rows."""
-    with engine.begin() as connection:
-        for rule in BADGE_RULES:
-            badge_id = str(uuid5(NAMESPACE_URL, f"pikipick/badge/{rule.slug}"))
-            exists = connection.execute(select(BadgeDefinition.id).where(BadgeDefinition.slug == rule.slug)).scalar_one_or_none()
-            if exists is None:
+def seed_reward_catalog(
+    engine: Engine,
+    *,
+    activate: bool = False,
+    approve_badge_catalog: bool = False,
+    approved_badge_slugs: set[str] | None = None,
+    theme_requirements: dict[str, int] | None = None,
+    approve_theme_policy: bool = False,
+    activate_themes: bool = False,
+    connection: Connection | None = None,
+):
+    """Seed only artwork-mapped definitions; policy changes require explicit review flags."""
+    refuse_production_mutation(connection.engine if connection is not None else engine)
+    from .reward_catalog_preflight import ROOT as PROJECT_ROOT, read_frontend_catalog
+
+    if activate and (not approve_badge_catalog or approved_badge_slugs is None):
+        raise ValueError("Activating badge rules requires catalogue approval and an explicit approved slug list")
+    if activate_themes and (not approve_theme_policy or theme_requirements is None):
+        raise ValueError("Theme activation requires approved, complete thresholds")
+    if theme_requirements is not None:
+        if not approve_theme_policy:
+            raise ValueError("Theme threshold changes require --approve-theme-policy")
+        expected_slugs = {theme.slug for theme in THEMES}
+        if set(theme_requirements) != expected_slugs:
+            raise ValueError("Theme thresholds must specify all five theme slugs")
+        if theme_requirements.get("sprout-hill") != 4:
+            raise ValueError("The approved sprout-hill threshold must be four badges")
+        if any(type(value) is not int or value < 0 or value > 70 for value in theme_requirements.values()):
+            raise ValueError("Theme thresholds must be integers from 0 through 70")
+
+    artwork = read_frontend_catalog()
+    rules = {rule.slug: rule for rule in BADGE_RULES}
+    if len(artwork) != 70 or len({entry.slug for entry in artwork}) != 70:
+        raise ValueError("The reviewed artwork catalog must contain 70 unique slugs")
+    if any(entry.slug not in rules or not (PROJECT_ROOT / entry.image_path).is_file() for entry in artwork):
+        raise ValueError("Artwork/rule/image mapping is incomplete; seed aborted")
+    seedable_active_slugs = {
+        entry.slug for entry in artwork if rules[entry.slug].active
+    }
+    if approved_badge_slugs is not None and not approved_badge_slugs <= seedable_active_slugs:
+        raise ValueError("Approved badge slugs must be artwork-mapped and backed by active server rules")
+
+    transaction = engine.begin() if connection is None else nullcontext(connection)
+    with transaction as connection:
+        for entry in artwork:
+            rule = rules[entry.slug]
+            expected_id = str(uuid5(NAMESPACE_URL, f"pikipick:badge:{entry.slug}"))
+            candidate_active = bool(activate and entry.slug in (approved_badge_slugs or set()))
+            existing = connection.execute(
+                select(BadgeDefinition.__table__).where(BadgeDefinition.slug == entry.slug)
+            ).mappings().one_or_none()
+            if existing is None:
                 connection.execute(BadgeDefinition.__table__.insert().values(
-                    id=badge_id, slug=rule.slug, title=rule.title,
-                    description="검증된 놀이 경험으로 획득", category=rule.category,
-                    criteria=rule.criteria, is_active=activate and rule.active,
-                    created_at=utcnow()))
-        for order, theme in enumerate(THEMES, start=1):
-            exists = connection.execute(select(ThemeUnlockRule.id).where(ThemeUnlockRule.theme_slug == theme.slug)).scalar_one_or_none()
-            if exists is None:
-                connection.execute(ThemeUnlockRule.__table__.insert().values(
-                    id=str(uuid5(NAMESPACE_URL, f"pikipick/theme/{theme.slug}")),
-                    theme_slug=theme.slug, theme_name=theme.title, theme_order=order,
-                    required_badges=PROPOSED_THEME_REQUIREMENTS[theme.slug],
-                    is_active=activate, created_at=utcnow()))
+                    id=expected_id, slug=entry.slug, title=entry.name, description=None,
+                    category=rule.category, criteria=rule.criteria,
+                    is_active=candidate_active, created_at=utcnow()))
+                continue
+            if (existing["id"] != expected_id or existing["title"] != entry.name
+                    or existing["category"] != rule.category or existing["criteria"] != rule.criteria):
+                raise ValueError(f"Existing badge definition conflicts with reviewed seed: {entry.slug}")
+            if candidate_active and not existing["is_active"]:
+                connection.execute(BadgeDefinition.__table__.update()
+                    .where(BadgeDefinition.id == existing["id"])
+                    .values(is_active=True))
+
+        if theme_requirements is not None:
+            for order, theme in enumerate(THEMES, start=1):
+                existing = connection.execute(
+                    select(ThemeUnlockRule.__table__).where(ThemeUnlockRule.theme_slug == theme.slug)
+                ).mappings().one_or_none()
+                if existing is None:
+                    connection.execute(ThemeUnlockRule.__table__.insert().values(
+                        id=str(uuid5(NAMESPACE_URL, f"pikipick/theme/{theme.slug}")),
+                        theme_slug=theme.slug, theme_name=theme.title, theme_order=order,
+                        required_badges=theme_requirements[theme.slug],
+                        is_active=activate_themes, created_at=utcnow()))
+                else:
+                    values = {"required_badges": theme_requirements[theme.slug]}
+                    if activate_themes:
+                        values["is_active"] = True
+                    connection.execute(ThemeUnlockRule.__table__.update()
+                        .where(ThemeUnlockRule.id == existing["id"])
+                        .values(**values))
+
+
+def seed_expression_activity(engine: Engine, *, activate: bool = False, connection: Connection | None = None):
+    """Insert the shared creative-session contract without touching existing versions."""
+    refuse_production_mutation(connection.engine if connection is not None else engine)
+    config = {"modes": ["CREATE"], "event_types": [
+        "creative_activity_started", "creative_work_saved",
+        "creative_work_completed", "session_ended"], "details_schema_version": 1}
+    transaction = engine.begin() if connection is None else nullcontext(connection)
+    with transaction as connection:
+        activity_id = connection.execute(select(Activity.id).where(
+            Activity.slug == "imagination-expression")).scalar_one_or_none()
+        if activity_id is None:
+            activity_id = str(uuid5(NAMESPACE_URL, "pikipick/activity/imagination-expression"))
+            connection.execute(Activity.__table__.insert().values(
+                id=activity_id, slug="imagination-expression",
+                title="\uC0C1\uC0C1\uD45C\uD604\uB180\uC774",
+                description="\uC5EC\uC12F \uAC00\uC9C0 \uCC3D\uC791 \uD65C\uB3D9",
+                is_active=activate, created_at=utcnow()))
+        version = connection.execute(select(ActivityVersion.__table__).where(
+            ActivityVersion.activity_id == activity_id,
+            ActivityVersion.version == "1.0.0")).mappings().one_or_none()
+        if version is None:
+            connection.execute(ActivityVersion.__table__.insert().values(
+                id=str(uuid5(NAMESPACE_URL, "pikipick/imagination-expression/1.0.0")),
+                activity_id=activity_id, version="1.0.0", is_active=activate,
+                created_at=utcnow(), config=config))
+        elif version["config"] != config:
+            raise ValueError("Existing imagination-expression event contract conflicts with seed")
+        elif activate and not version["is_active"]:
+            connection.execute(ActivityVersion.__table__.update()
+                .where(ActivityVersion.id == version["id"]).values(is_active=True))
+        if activate:
+            connection.execute(Activity.__table__.update()
+                .where(Activity.id == activity_id).values(is_active=True))
+
+
+def reward_table_counts(engine: Engine) -> dict[str, int]:
+    names = ("badge_definitions", "player_badges", "theme_unlock_rules", "player_theme_unlocks")
+    with engine.connect() as connection:
+        return {name: int(connection.scalar(select(func.count()).select_from(RewardBase.metadata.tables[name])) or 0)
+                for name in names}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["inspect", "apply"])
+    parser.add_argument("command", choices=["inspect", "apply", "seed-rewards"])
     parser.add_argument("--include-lms", action="store_true", help="apply 0002 account/assignment tables")
     parser.add_argument("--include-manager-home", action="store_true", help="apply 0004 approved HOME access tables")
     parser.add_argument("--include-legacy-institution", action="store_true", help="apply legacy 0003 institution tables")
     parser.add_argument("--include-rewards", action="store_true", help="apply additive badge/theme tables; never selected implicitly")
+    parser.add_argument("--include-expression", action="store_true", help="seed the shared imagination-expression activity contract")
     parser.add_argument("--activate-learning", action="store_true", help="seed absent learning activities as active after review")
-    parser.add_argument("--activate-rewards", action="store_true", help="seed absent verifiable rewards and theme rules as active after review")
+    parser.add_argument("--activate-rewards", action="store_true", help="activate eligible badge definitions after explicit approval")
+    parser.add_argument("--approve-badge-catalog", action="store_true", help="confirm the reviewed 70-artwork badge manifest")
+    parser.add_argument("--approved-badge-slugs", help="JSON array of individually reviewed badge rule slugs to activate")
+    parser.add_argument("--theme-requirements", help="JSON object of all five approved theme slug to badge-count values")
+    parser.add_argument("--approve-theme-policy", action="store_true", help="confirm the complete theme threshold policy")
+    parser.add_argument("--activate-themes", action="store_true", help="activate the explicitly approved theme policy")
+    parser.add_argument("--activate-expression", action="store_true", help="activate the expression activity session contract")
     args = parser.parse_args()
+    if args.command in {'apply', 'seed-rewards'} and os.getenv('PIKIPICK_ENV', '').strip().lower() == 'production':
+        print('PRODUCTION_WRITE_BLOCKED: migration and seed commands are disabled')
+        return 2
+    # Validate every approval-dependent argument before DB connection, DDL, or writes.
+    if args.activate_expression and not args.include_expression:
+        parser.error("--activate-expression requires --include-expression")
+    approved_badge_slugs = None
+    if args.approved_badge_slugs:
+        try:
+            parsed_slugs = json.loads(args.approved_badge_slugs)
+        except json.JSONDecodeError as error:
+            parser.error(f"--approved-badge-slugs must be valid JSON: {error.msg}")
+        if (not isinstance(parsed_slugs, list) or any(not isinstance(slug, str) for slug in parsed_slugs)
+                or len(set(parsed_slugs)) != len(parsed_slugs)):
+            parser.error("--approved-badge-slugs must be a JSON array of unique strings")
+        approved_badge_slugs = set(parsed_slugs)
+    if args.activate_rewards and (not args.approve_badge_catalog or approved_badge_slugs is None):
+        parser.error("--activate-rewards requires --approve-badge-catalog and --approved-badge-slugs")
+    if approved_badge_slugs is not None:
+        from .reward_catalog_preflight import read_frontend_catalog
+        seedable = {entry.slug for entry in read_frontend_catalog()
+                    if entry.slug in {rule.slug for rule in BADGE_RULES if rule.active}}
+        if not approved_badge_slugs <= seedable:
+            parser.error("--approved-badge-slugs contains rules without an active image-mapped server condition")
+    if args.theme_requirements and not args.approve_theme_policy:
+        parser.error("--theme-requirements requires --approve-theme-policy")
+    if args.activate_themes and (not args.approve_theme_policy or not args.theme_requirements):
+        parser.error("--activate-themes requires --approve-theme-policy and --theme-requirements")
+    if args.approve_theme_policy and not args.theme_requirements:
+        parser.error("--approve-theme-policy requires --theme-requirements")
+    thresholds = None
+    if args.theme_requirements:
+        try:
+            thresholds = json.loads(args.theme_requirements)
+        except json.JSONDecodeError as error:
+            parser.error(f"--theme-requirements must be valid JSON: {error.msg}")
+        expected = {theme.slug for theme in THEMES}
+        if (not isinstance(thresholds, dict) or set(thresholds) != expected
+                or thresholds.get("sprout-hill") != 4
+                or any(type(value) is not int or value < 0 or value > 70 for value in thresholds.values())):
+            parser.error("--theme-requirements must contain all five approved slugs, use sprout-hill=4, and counts 0..70")
     database = Database()
     try:
         database.check_connection()
         engine = database.require_engine()
         print("Existing tables and column names:", inventory(engine))
+        if args.command == "seed-rewards":
+            existing_tables = set(inspect(engine).get_table_names())
+            required_tables = {"badge_definitions", "player_badges", "theme_unlock_rules", "player_theme_unlocks"}
+            missing_tables = sorted(required_tables - existing_tables)
+            if missing_tables:
+                print("REWARD_SCHEMA_MISSING:", ",".join(missing_tables), "(no DDL was run)")
+                return 2
+            before = reward_table_counts(engine)
+            with engine.begin() as seed_connection:
+                seed_reward_catalog(engine, activate=args.activate_rewards,
+                                    approve_badge_catalog=args.approve_badge_catalog,
+                                    approved_badge_slugs=approved_badge_slugs,
+                                    theme_requirements=thresholds,
+                                    approve_theme_policy=args.approve_theme_policy,
+                                    activate_themes=args.activate_themes,
+                                    connection=seed_connection)
+                if args.include_expression:
+                    seed_expression_activity(engine, activate=args.activate_expression,
+                                             connection=seed_connection)
+            after = reward_table_counts(engine)
+            print("REWARD_SEED_COUNTS:", json.dumps({"before": before, "after": after}, sort_keys=True))
+            print("Reward seed committed in one transaction; player badge/unlock records are unchanged.")
+            return 0
         if args.command == "apply":
             print(apply_migrations(engine, include_lms=args.include_lms,
                                    include_manager_home=args.include_manager_home,
@@ -335,11 +561,26 @@ def main():
             seed_activities(engine)
             seed_learning_activities(engine, activate=args.activate_learning)
             if args.include_rewards:
-                seed_reward_catalog(engine, activate=args.activate_rewards)
+                with engine.begin() as seed_connection:
+                    seed_reward_catalog(engine, activate=args.activate_rewards,
+                                        approve_badge_catalog=args.approve_badge_catalog,
+                                        approved_badge_slugs=approved_badge_slugs,
+                                        theme_requirements=thresholds,
+                                        approve_theme_policy=args.approve_theme_policy,
+                                        activate_themes=args.activate_themes,
+                                        connection=seed_connection)
+                    if args.include_expression:
+                        seed_expression_activity(engine, activate=args.activate_expression,
+                                                 connection=seed_connection)
+            elif args.include_expression:
+                seed_expression_activity(engine, activate=args.activate_expression)
             print("Missing activity/version seeds inserted; existing data preserved.")
         return 0
     except SchemaConflict as error:
         print("SCHEMA_CONFLICT:", error)
+        return 2
+    except ValueError as error:
+        print("SEED_REJECTED:", error)
         return 2
     except (ConfigurationError, SQLAlchemyError, OSError) as error:
         log_failure(error)

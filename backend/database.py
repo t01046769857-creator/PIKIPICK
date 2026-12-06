@@ -1,4 +1,5 @@
 import logging
+import os
 import ssl
 
 from sqlalchemy import URL, create_engine, text
@@ -55,7 +56,10 @@ class Database:
                     pool_pre_ping=True, pool_recycle=1800, pool_size=5, max_overflow=5,
                     pool_timeout=5, hide_parameters=True, echo=False,
                 )
+                self.engine._pikipick_profile = self.settings.profile
             except (ConfigurationError, OSError, ssl.SSLError, ValueError):
+                if settings is None and os.getenv('PIKIPICK_ENV', '').strip():
+                    raise ConfigurationError('Selected database profile is invalid') from None
                 self.configuration_error = ConfigurationError("Database configuration or CA certificate is incomplete or invalid")
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False) if self.engine else None
 

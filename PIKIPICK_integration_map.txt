@@ -1,0 +1,1002 @@
+﻿# PIKIPICK API / REWARD / PHASER INTEGRATION MAP
+# SOURCE INSPECTION ONLY ? NO APPLICATION FILES MODIFIED
+
+=================================================================
+FILE: backend/main.py
+=================================================================
+TOTAL_LINES: 707
+
+--- LINES 57-77 ---
+0057:         return hmac.compare_digest(digest.hex(), digest_hex)
+0058:     except (TypeError, ValueError):
+0059:         return False
+0060: 
+0061: 
+0062: def session_output(session: PlaySession):
+0063:     return {"id": session.id, "client_session_id": session.client_session_id,
+0064:             "activity_version_id": session.activity_version_id, "player_id": session.player_id,
+0065:             "mode": session.mode, "status": session.status, "details": session.details,
+0066:             "started_at": timestamp(session.started_at), "ended_at": timestamp(session.ended_at)}
+0067: 
+0068: 
+0069: def event_output(event: PlayEvent):
+0070:     return {"id": event.id, "session_id": event.session_id, "client_event_id": event.client_event_id,
+0071:             "sequence": event.sequence, "event_type": event.event_type,
+0072:             "round_index": event.round_index, "success": event.success, "score": event.score,
+0073:             "duration_ms": event.duration_ms, "details": event.details,
+0074:             "occurred_at": timestamp(event.occurred_at), "received_at": timestamp(event.received_at)}
+0075: 
+0076: 
+0077: def authorize_session(db: Session, session_id: UUID, authorization: str | None):
+
+--- LINES 345-365 ---
+0345:             or not all(isinstance(value, str) for value in version.config[key])):
+0346:             raise HTTPException(503, "Activity version configuration is invalid")
+0347:     return version.config
+0348: 
+0349: 
+0350: def validate_event(payload: EventCreate, session: PlaySession, activity: Activity, version: ActivityVersion):
+0351:     config = version_config(version)
+0352:     if payload.event_type not in config.get("event_types", [payload.event_type]):
+0353:         raise HTTPException(422, "Event type is not enabled for this activity version")
+0354:     content = get_content(activity.slug)
+0355:     if content and content.status == "PLAYABLE" and payload.event_type not in content.event_types:
+0356:         raise HTTPException(422, f"Unsupported {activity.slug} event type")
+0357:     if payload.event_type == "session_ended":
+0358:         if payload.success is not None:
+0359:             raise HTTPException(422, "Session end must not contain a round result")
+0360:         return
+0361:     if activity.slug in GAME_RULES:
+0362:         try:
+0363:             validate_learning_round(
+0364:                 activity.slug,
+0365:                 session.mode,
+
+--- LINES 588-609 ---
+0588:         # This capability is for one child play handoff only. It is not a teacher
+0589:         # credential and carries no teacher API authority.
+0590:         return {"institution_play_token": raw_token, "expires_at": timestamp(expires_at),
+0591:                 "player_id": child.player_id, "environment": "INSTITUTION"}
+0592: 
+0593:     @application.post("/api/sessions", status_code=201)
+0594:     def create_session(payload: SessionCreate, response: Response, db: Session = Depends(get_db)):
+0595:         existing = db.scalar(select(PlaySession).where(PlaySession.client_session_id == str(payload.client_session_id)))
+0596:         if existing:
+0597:             if not payload.session_token or not hmac.compare_digest(existing.token_hash, hash_token(payload.session_token)):
+0598:                 raise HTTPException(409, "Client session id already exists")
+0599:             version = db.get(ActivityVersion, existing.activity_version_id)
+0600:             activity = db.get(Activity, version.activity_id)
+0601:             if (payload.mode != existing.mode or payload.activity_slug != activity.slug
+0602:                 or payload.details != existing.details
+0603:                 or payload.activity_version is not None and payload.activity_version != version.version
+0604:                 or payload.player_id is not None and str(payload.player_id) != existing.player_id):
+0605:                 raise HTTPException(409, "Session retry payload differs from the original")
+0606:             response.status_code = 200
+0607:             return {**session_output(existing), "session_token": payload.session_token}
+0608:         activity = db.scalar(select(Activity).where(Activity.slug == payload.activity_slug, Activity.is_active.is_(True)))
+0609:         if not activity:
+
+--- LINES 642-663 ---
+0642:         elif legacy_schema:
+0643:             db.add(PlaySessionContext(session_id=session.id, environment="HOME"))
+0644:         db.commit()
+0645:         return {**session_output(session), "session_token": token}
+0646: 
+0647:     @application.post("/api/sessions/{session_id}/events", status_code=201)
+0648:     def save_event(session_id: UUID, payload: EventCreate, response: Response,
+0649:                    authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+0650:         session = authorize_session(db, session_id, authorization)
+0651:         context = db.get(PlaySessionContext, session.id) if legacy_institution_schema_available(db) else None
+0652:         if context and context.environment == "INSTITUTION":
+0653:             lease = db.get(InstitutionPlayLease, context.institution_lease_id)
+0654:             if lease is None or lease.status != "claimed" or lease.expires_at <= utcnow():
+0655:                 raise HTTPException(401, "Institution play session is no longer active")
+0656:         version = db.get(ActivityVersion, session.activity_version_id)
+0657:         activity = db.get(Activity, version.activity_id)
+0658:         validate_event(payload, session, activity, version)
+0659:         existing = db.scalar(select(PlayEvent).where(PlayEvent.session_id == session.id,
+0660:                                                   PlayEvent.client_event_id == str(payload.client_event_id)))
+0661:         if existing:
+0662:             if not matching_event(existing, payload):
+0663:                 raise HTTPException(409, "Event id already has different data")
+
+--- LINES 685-705 ---
+0685:                 response.status_code = 200
+0686:                 return event_output(existing)
+0687:             raise HTTPException(409, "Event id or sequence conflicts with an existing event") from None
+0688:         return event_output(event)
+0689: 
+0690:     @application.get("/api/sessions/{session_id}")
+0691:     def read_session(session_id: UUID, authorization: str | None = Header(default=None),
+0692:                      after_sequence: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500),
+0693:                      db: Session = Depends(get_db)):
+0694:         session = authorize_session(db, session_id, authorization)
+0695:         events = db.scalars(select(PlayEvent).where(PlayEvent.session_id == session.id,
+0696:             PlayEvent.sequence > after_sequence).order_by(PlayEvent.sequence).limit(limit + 1)).all()
+0697:         more = len(events) > limit
+0698:         page = events[:limit]
+0699:         count = db.scalar(select(func.count()).select_from(PlayEvent).where(PlayEvent.session_id == session.id))
+0700:         return {"session": session_output(session), "events": [event_output(event) for event in page],
+0701:                 "event_count": count, "has_more": more,
+0702:                 "next_after_sequence": page[-1].sequence if page else after_sequence}
+0703: 
+0704:     return application
+0705: 
+
+=================================================================
+FILE: backend/reward_models.py
+=================================================================
+TOTAL_LINES: 143
+
+--- LINES 1-143 ---
+0001: 
+0002: from datetime import datetime
+0003: 
+0004: from sqlalchemy import (
+0005:     Boolean,
+0006:     Column,
+0007:     DateTime,
+0008:     ForeignKey,
+0009:     Index,
+0010:     Integer,
+0011:     JSON,
+0012:     String,
+0013:     Table,
+0014:     UniqueConstraint,
+0015: )
+0016: from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+0017: 
+0018: from .models import new_id, utcnow
+0019: 
+0020: 
+0021: # 기존 마이그레이션 메타데이터 보호
+0022: class RewardBase(DeclarativeBase):
+0023:     pass
+0024: 
+0025: 
+0026: # 외래 키 연결용 참조 테이블
+0027: # 실제 DB에 이미 존재하며, 여기서 생성하지 않음
+0028: Table(
+0029:     "players",
+0030:     RewardBase.metadata,
+0031:     Column("id", String(36), primary_key=True),
+0032: )
+0033: 
+0034: Table(
+0035:     "play_sessions",
+0036:     RewardBase.metadata,
+0037:     Column("id", String(36), primary_key=True),
+0038: )
+0039: 
+0040: 
+0041: # 1. 배지 정의
+0042: class BadgeDefinition(RewardBase):
+0043:     __tablename__ = "badge_definitions"
+0044: 
+0045:     id: Mapped[str] = mapped_column(
+0046:         String(36), primary_key=True, default=new_id
+0047:     )
+0048:     slug: Mapped[str] = mapped_column(
+0049:         String(100), unique=True
+0050:     )
+0051:     title: Mapped[str] = mapped_column(String(100))
+0052:     description: Mapped[str | None] = mapped_column(
+0053:         String(500), nullable=True
+0054:     )
+0055:     category: Mapped[str] = mapped_column(String(64))
+0056:     criteria: Mapped[dict] = mapped_column(JSON)
+0057:     is_active: Mapped[bool] = mapped_column(
+0058:         Boolean, default=False
+0059:     )
+0060:     created_at: Mapped[datetime] = mapped_column(
+0061:         DateTime, default=utcnow
+0062:     )
+0063: 
+0064: 
+0065: # 2. 아동별 획득 배지
+0066: class PlayerBadge(RewardBase):
+0067:     __tablename__ = "player_badges"
+0068:     __table_args__ = (
+0069:         UniqueConstraint(
+0070:             "player_id",
+0071:             "badge_id",
+0072:             name="uq_player_badge",
+0073:         ),
+0074:         Index("ix_player_badges_player", "player_id"),
+0075:     )
+0076: 
+0077:     id: Mapped[str] = mapped_column(
+0078:         String(36), primary_key=True, default=new_id
+0079:     )
+0080:     player_id: Mapped[str] = mapped_column(
+0081:         ForeignKey("players.id")
+0082:     )
+0083:     badge_id: Mapped[str] = mapped_column(
+0084:         ForeignKey("badge_definitions.id")
+0085:     )
+0086:     source_session_id: Mapped[str | None] = mapped_column(
+0087:         ForeignKey("play_sessions.id"),
+0088:         nullable=True,
+0089:     )
+0090:     earned_at: Mapped[datetime] = mapped_column(
+0091:         DateTime, default=utcnow
+0092:     )
+0093: 
+0094: 
+0095: # 3. 비밀나라 테마 해금 규칙
+0096: class ThemeUnlockRule(RewardBase):
+0097:     __tablename__ = "theme_unlock_rules"
+0098: 
+0099:     id: Mapped[str] = mapped_column(
+0100:         String(36), primary_key=True, default=new_id
+0101:     )
+0102:     theme_slug: Mapped[str] = mapped_column(
+0103:         String(64), unique=True
+0104:     )
+0105:     theme_name: Mapped[str] = mapped_column(String(100))
+0106:     theme_order: Mapped[int] = mapped_column(
+0107:         Integer, unique=True
+0108:     )
+0109:     required_badges: Mapped[int] = mapped_column(Integer)
+0110:     is_active: Mapped[bool] = mapped_column(
+0111:         Boolean, default=False
+0112:     )
+0113:     created_at: Mapped[datetime] = mapped_column(
+0114:         DateTime, default=utcnow
+0115:     )
+0116: 
+0117: 
+0118: # 4. 아동별 테마 해금 기록
+0119: class PlayerThemeUnlock(RewardBase):
+0120:     __tablename__ = "player_theme_unlocks"
+0121:     __table_args__ = (
+0122:         UniqueConstraint(
+0123:             "player_id",
+0124:             "theme_rule_id",
+0125:             name="uq_player_theme",
+0126:         ),
+0127:     )
+0128: 
+0129:     id: Mapped[str] = mapped_column(
+0130:         String(36), primary_key=True, default=new_id
+0131:     )
+0132:     player_id: Mapped[str] = mapped_column(
+0133:         ForeignKey("players.id")
+0134:     )
+0135:     theme_rule_id: Mapped[str] = mapped_column(
+0136:         ForeignKey("theme_unlock_rules.id")
+0137:     )
+0138:     unlocked_at: Mapped[datetime] = mapped_column(
+0139:         DateTime, default=utcnow
+0140:     )
+0141:     discovered_at: Mapped[datetime | None] = mapped_column(
+0142:         DateTime, nullable=True
+0143:     )
+
+=================================================================
+FILE: backend/content_catalog.py
+=================================================================
+TOTAL_LINES: 47
+
+--- LINES 1-47 ---
+0001: """Static content contracts shared by the LXP API.
+0002: 
+0003: The database remains the source of truth for which activity versions are
+0004: published. This module holds product contracts only, so analytics do not treat
+0005: rock-paper-scissors outcomes as universal child metrics.
+0006: """
+0007: from dataclasses import dataclass
+0008: from typing import Literal
+0009: 
+0010: 
+0011: ContentStatus = Literal["PLAYABLE", "COMING_SOON"]
+0012: 
+0013: 
+0014: @dataclass(frozen=True)
+0015: class ContentDefinition:
+0016:     slug: str
+0017:     client_id: str
+0018:     title: str
+0019:     status: ContentStatus
+0020:     event_types: tuple[str, ...]
+0021:     metric_keys: tuple[str, ...]
+0022:     book_topic: str | None
+0023: 
+0024: 
+0025: CONTENTS: tuple[ContentDefinition, ...] = (
+0026:     ContentDefinition("rock-paper-scissors", "RPS", "피키와 가위바위보", "PLAYABLE",
+0027:                       ("round_result", "session_ended"),
+0028:                       ("participation", "rule_attempt", "goal_matched_choice", "retry"),
+0029:                       "rock-paper-scissors"),
+0030:     # Discoverable only: no API or UI declares these executable until their
+0031:     # own runner, version, validator and metrics are implemented.
+0032:     ContentDefinition("muk-jji-ppa", "MUK_JJI_PPA", "묵찌빠", "COMING_SOON", (), (), "muk-jji-ppa"),
+0033:     ContentDefinition("finger-count", "FINGER_COUNT", "손가락 수 세기", "COMING_SOON", (), (), "finger-count"),
+0034:     ContentDefinition("number-play", "NUMBER", "숫자 놀이", "COMING_SOON", (), (), "addition"),
+0035:     ContentDefinition("pattern-order", "PATTERN", "패턴·순서 놀이", "COMING_SOON", (), (), "pattern"),
+0036:     ContentDefinition("picture-book", "PICTURE_BOOK", "그림책 놀이", "COMING_SOON", (), (), None),
+0037: )
+0038: 
+0039: 
+0040: def get_content(slug: str) -> ContentDefinition | None:
+0041:     return next((content for content in CONTENTS if content.slug == slug), None)
+0042: 
+0043: 
+0044: def public_catalog() -> list[dict[str, object]]:
+0045:     return [{"id": content.client_id, "slug": content.slug, "title": content.title,
+0046:              "status": content.status, "metric_keys": list(content.metric_keys),
+0047:              "book_topic": content.book_topic} for content in CONTENTS]
+
+=================================================================
+FILE: frontend/src/components/SecretLandPhaserScene.tsx
+=================================================================
+TOTAL_LINES: 769
+
+--- LINES 1-37 ---
+0001: import { useEffect, useRef, useState } from 'react';
+0002: import Phaser from 'phaser';
+0003: import explorerIdle from '../assets/characters/piki/adventure/piki-explorer-idle-front.png';
+0004: import explorerWalkLeft01 from '../assets/characters/piki/adventure/walk-v2/left/piki-walk-left-01.png';
+0005: import explorerWalkLeft02 from '../assets/characters/piki/adventure/walk-v2/left/piki-walk-left-02.png';
+0006: import explorerWalkLeft03 from '../assets/characters/piki/adventure/walk-v2/left/piki-walk-left-03.png';
+0007: import explorerWalkLeft04 from '../assets/characters/piki/adventure/walk-v2/left/piki-walk-left-04.png';
+0008: import explorerWalkRight01 from '../assets/characters/piki/adventure/walk-v2/right/piki-walk-right-01.png';
+0009: import explorerWalkRight02 from '../assets/characters/piki/adventure/walk-v2/right/piki-walk-right-02.png';
+0010: import explorerWalkRight03 from '../assets/characters/piki/adventure/walk-v2/right/piki-walk-right-03.png';
+0011: import explorerWalkRight04 from '../assets/characters/piki/adventure/walk-v2/right/piki-walk-right-04.png';
+0012: import springArea from '../assets/secret-land/phaser-world-v1/continuity-v1/terrain-spring-edgeblend-v1.png';
+0013: import bridgeArea from '../assets/secret-land/phaser-world-v1/continuity-v2/bridge-walkable-candidate-v2.png';
+0014: import bridgeStream from '../assets/secret-land/phaser-world-v1/continuity-v2/bridge-stream-v2.png';
+0015: import approachPath from '../assets/secret-land/phaser-world-v1/continuity-v2/approach-path-v2.png';
+0016: import sproutLandmark from '../assets/secret-land/place-sprout-hill-v2.png';
+0017: import cloudArea from '../assets/secret-land/phaser-world-v1/continuity-v1/terrain-cloud-edgeblend-v1.png';
+0018: import starlightArea from '../assets/secret-land/phaser-world-v1/continuity-v1/terrain-starlight-edgeblend-v1.png';
+0019: import connectorSproutSpring from '../assets/secret-land/phaser-world-v1/continuity-v1/connector-sprout-spring-edgeblend-v1.png';
+0020: import connectorSpringBridge from '../assets/secret-land/phaser-world-v1/continuity-v1/connector-spring-bridge-edgeblend-v1.png';
+0021: import connectorBridgeCloud from '../assets/secret-land/phaser-world-v1/continuity-v1/connector-bridge-cloud-edgeblend-v1.png';
+0022: import connectorCloudStarlight from '../assets/secret-land/phaser-world-v1/continuity-v1/connector-cloud-starlight-edgeblend-v1.png';
+0023: import worldBackdrop01 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-01-runtime-v1.webp';
+0024: import worldBackdrop02 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-02-runtime-v1.webp';
+0025: import worldBackdrop03 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-03-runtime-v1.webp';
+0026: import worldBackdrop04 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-04-runtime-v1.webp';
+0027: import worldBackdrop05 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-05-runtime-v1.webp';
+0028: import worldBackdrop06 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-06-runtime-v1.webp';
+0029: import worldBackdrop07 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-07-runtime-v1.webp';
+0030: import worldBackdrop08 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-08-runtime-v1.webp';
+0031: import worldBackdrop09 from '../assets/secret-land/phaser-world-v1/continuity-v1/world-backdrop-09-runtime-v1.webp';
+0032: import './SecretLandPhaserScene.css';
+0033: 
+0034: const WORLD_WIDTH = 14554;
+0035: const WORLD_HEIGHT = 1200;
+0036: const WALK_SPEED = 100;
+0037: const PIKI_SCREEN_WIDTH = 116;
+
+--- LINES 56-90 ---
+0056:   { key: 'connector-sprout-spring', src: connectorSproutSpring, x: 1500, y: 300, width: 2172, height: 724, depth: 1 },
+0057:   { key: 'terrain-spring', src: springArea, x: 3550, y: 140, width: 1500, height: 768, depth: 3 },
+0058:   { key: 'connector-spring-bridge', src: connectorSpringBridge, x: 4870, y: 300, width: 2172, height: 724, depth: 1 },
+0059:   { key: 'bridge-stream', src: bridgeStream, x: 7490, y: 720, width: 1254, height: 1254, depth: 4, fade: { top: 120 } },
+0060:   { key: 'terrain-bridge', src: bridgeArea, x: 6790, y: 90, width: 2080, height: 1057, depth: 6, fade: { left: 145, right: 145, bottom: 130 } },
+0061:   { key: 'connector-bridge-cloud', src: connectorBridgeCloud, x: 8190, y: 230, width: 2172, height: 724, depth: 1 },
+0062:   { key: 'terrain-cloud', src: cloudArea, x: 10200, y: 20, width: 1250, height: 833, depth: 6 },
+0063:   { key: 'connector-cloud-starlight', src: connectorCloudStarlight, x: 11250, y: 190, width: 2172, height: 724, depth: 1 },
+0064:   { key: 'terrain-starlight', src: starlightArea, x: 13250, y: 70, width: 1304, height: 734, depth: 9 },
+0065: ];
+0066: 
+0067: type Point = { x: number; y: number };
+0068: type RouteNode = Point & { width: number };
+0069: type RouteSample = Point & { distance: number; width: number; segmentIndex: number };
+0070: 
+0071: // Local, opaque tread repairs use the existing painted soil pixels, not a colored path stroke.
+0072: const PATH_REPAIRS = [
+0073:   { key: 'sprout-exit', fromX: 650, toX: 1880, width: 136, depth: 5 },
+0074:   { key: 'spring-entry', fromX: 3370, toX: 3970, width: 124, depth: 5 },
+0075:   { key: 'cloud-entry', fromX: 10020, toX: 11350, width: 132, depth: 7 },
+0076:   { key: 'gate-arrival', fromX: 13120, toX: 13950, width: 120, depth: 10 },
+0077: ] as const;
+0078: 
+0079: // Route points follow the visible dirt path and bridge deck in the assembled world.
+0080: const secretLandRoute: readonly RouteNode[] = [
+0081:   { x: 550, y: 920, width: 180 }, { x: 1070, y: 865, width: 180 }, { x: 1590, y: 825, width: 190 },
+0082:   { x: 2110, y: 800, width: 200 }, { x: 2630, y: 850, width: 210 }, { x: 3150, y: 810, width: 220 },
+0083:   { x: 3670, y: 790, width: 220 }, { x: 4190, y: 780, width: 220 }, { x: 4710, y: 800, width: 220 },
+0084:   { x: 5230, y: 840, width: 220 }, { x: 5750, y: 840, width: 220 }, { x: 6270, y: 840, width: 220 },
+0085:   { x: 6790, y: 825, width: 210 }, { x: 7310, y: 700, width: 190 }, { x: 7830, y: 550, width: 180 },
+0086:   { x: 8350, y: 610, width: 190 }, { x: 8870, y: 770, width: 200 }, { x: 9390, y: 780, width: 210 },
+0087:   { x: 9910, y: 770, width: 210 }, { x: 10430, y: 760, width: 210 }, { x: 10950, y: 760, width: 210 },
+0088:   { x: 11470, y: 760, width: 210 }, { x: 11990, y: 770, width: 210 }, { x: 12510, y: 780, width: 210 },
+0089:   { x: 13030, y: 780, width: 210 }, { x: 13550, y: 700, width: 200 }, { x: 13950, y: 600, width: 150 },
+0090: ];
+
+--- LINES 92-112 ---
+0092: const blockedZones = [
+0093:   { id: "spring-pool", label: "\uB9C8\uBC95 \uC0D8 \uBB3C", x: 4030, y: 390, width: 760, height: 300 },
+0094:   { id: "bridge-river", label: "\uB2E4\uB9AC \uC544\uB798 \uAC15\uBB3C", x: 7580, y: 700, width: 760, height: 480 },
+0095: ] as const;
+0096: 
+0097: const themeZones = [
+0098:   { id: "sprout", label: "\uC0C8\uC2F9 \uC5B8\uB355", startX: 0, endX: 2600, anchorX: 1000, startNode: 0, endNode: 4 },
+0099:   { id: "spring", label: "\uB9C8\uBC95 \uC0D8", startX: 2600, endX: 5950, anchorX: 4300, startNode: 4, endNode: 10 },
+0100:   { id: "bridge", label: "\uBB34\uC9C0\uAC1C \uB2E4\uB9AC", startX: 5950, endX: 9250, anchorX: 7600, startNode: 10, endNode: 16 },
+0101:   { id: "castle", label: "\uAD6C\uB984 \uC815\uC6D0", startX: 9250, endX: 12350, anchorX: 10700, startNode: 16, endNode: 22 },
+0102:   { id: "gate", label: "\uBCC4\uBE5B \uAD81\uC804", startX: 12350, endX: WORLD_WIDTH, anchorX: 13800, startNode: 22, endNode: 26 },
+0103: ];
+0104: 
+0105: function segmentLength(from: Point, to: Point) {
+0106:   return Math.hypot(to.x - from.x, to.y - from.y);
+0107: }
+0108: 
+0109: function catmullRomPoint(p0: Point, p1: Point, p2: Point, p3: Point, ratio: number): Point {
+0110:   const ratio2 = ratio * ratio;
+0111:   const ratio3 = ratio2 * ratio;
+0112:   return {
+
+--- LINES 209-248 ---
+0209:   private backdropLayers: Array<{ art: WorldArt; image: Phaser.GameObjects.Image }> = [];
+0210:   private worldLayers: Array<{ art: WorldArt; image: Phaser.GameObjects.Image }> = [];
+0211:   private traveler?: Phaser.GameObjects.Sprite;
+0212:   private debugLayer?: Phaser.GameObjects.Graphics;
+0213:   private debugText?: Phaser.GameObjects.Text;
+0214:   private themeDebugLabels: Phaser.GameObjects.Text[] = [];
+0215:   private leftKey?: Phaser.Input.Keyboard.Key;
+0216:   private rightKey?: Phaser.Input.Keyboard.Key;
+0217:   private distance = 0;
+0218:   private targetDistance: number | null = null;
+0219:   private facing: 'left' | 'right' = 'right';
+0220:   private walkedDistance = 0;
+0221:   private initialPositioned = false;
+0222:   private viewportScale = 1;
+0223:   private offsetX = 0;
+0224:   private offsetY = 0;
+0225:   private cameraX = 0;
+0226:   private cameraY = 0;
+0227:   private debugEnabled = false;
+0228:   private debugCleanView = false;
+0229:   private editableRoute: RouteNode[] = secretLandRoute.map(point => ({ ...point }));
+0230:   private draggedRouteIndex: number | null = null;
+0231:   private selectedRouteIndex: number | null = null;
+0232:   private lastDebugTap?: { time: number; x: number; y: number };
+0233:   private lastThemeId?: string;
+0234:   private copyRouteListener?: () => void;
+0235:   private adjustWidthListener?: (event: Event) => void;
+0236: 
+0237:   constructor() {
+0238:     super('sprout-hill');
+0239:   }
+0240: 
+0241:   preload() {
+0242:     this.load.image('repair-soil-source', approachPath);
+0243:     WORLD_BACKDROPS.forEach(art => this.load.image(art.key, art.src));
+0244:     WORLD_ART.forEach(art => this.load.image(art.key, art.src));
+0245:     this.load.image('piki-idle-front', explorerIdle);
+0246:     this.load.image('piki-walk-left-01', explorerWalkLeft01);
+0247:     this.load.image('piki-walk-left-02', explorerWalkLeft02);
+0248:     this.load.image('piki-walk-left-03', explorerWalkLeft03);
+
+--- LINES 268-288 ---
+0268:     this.refreshPathRepairs();
+0269:     this.traveler = this.add.sprite(0, 0, 'piki-idle-front').setDepth(35);
+0270:     this.debugLayer = this.add.graphics().setDepth(50);
+0271:     if (this.debugEnabled) {
+0272:       this.debugText = this.add.text(16, 104, '', { color: '#fff', backgroundColor: '#49372fcc', padding: { x: 8, y: 6 }, fontSize: '13px' }).setScrollFactor(0).setDepth(60);
+0273:       this.themeDebugLabels = themeZones.map(zone => this.add.text(0, 0, zone.label, {
+0274:         color: '#49372f',
+0275:         backgroundColor: '#fffaf0dd',
+0276:         padding: { x: 8, y: 4 },
+0277:         fontSize: '14px',
+0278:         fontStyle: 'bold',
+0279:       }).setOrigin(0.5, 0).setDepth(60));
+0280:     }
+0281: 
+0282:     this.leftKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT);
+0283:     this.rightKey = this.input.keyboard?.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT);
+0284:     this.input.on('pointerdown', this.handlePointer, this);
+0285:     if (this.debugEnabled) {
+0286:       this.input.on('pointermove', this.handleDebugPointerMove, this);
+0287:       this.input.on('pointerup', this.endDebugDrag, this);
+0288:       this.copyRouteListener = () => void this.copyRouteCoordinates();
+
+--- LINES 588-608 ---
+0588:       // then follows Piki instead of placing the first test frame in the
+0589:       // middle of the panorama.
+0590:       const debugQuery = this.debugEnabled ? new URLSearchParams(window.location.search) : null;
+0591:       const requestedDebugX = Number(debugQuery?.get('debugX'));
+0592:       const requestedDebugStart = debugQuery?.get('debugStart') ?? null;
+0593:       const startZone = themeZones.find(zone => zone.id === requestedDebugStart);
+0594:       this.distance = Number.isFinite(requestedDebugX) && debugQuery?.has('debugX')
+0595:         ? routeDistanceAtX(this.editableRoute, Math.max(0, Math.min(WORLD_WIDTH, requestedDebugX)))
+0596:         : startZone ? routeDistanceAtX(this.editableRoute, startZone.anchorX) : 0;
+0597:       this.initialPositioned = true;
+0598:     }
+0599: 
+0600:     this.updateCamera();
+0601:     this.renderWorldLayers();
+0602:     this.renderTraveler();
+0603:     if (this.debugEnabled) this.renderDebug();
+0604:   }
+0605: 
+0606:   private renderWorldLayers() {
+0607:     this.backdropLayers.forEach(({ art, image }) => {
+0608:       image
+
+--- LINES 638-658 ---
+0638: 
+0639:   private renderDebug() {
+0640:     if (!this.debugLayer) return;
+0641:     this.debugLayer.clear();
+0642:     this.debugLayer.setVisible(!this.debugCleanView);
+0643:     this.themeDebugLabels.forEach(label => label.setVisible(!this.debugCleanView));
+0644:     if (this.debugText) this.debugText.setVisible(!this.debugCleanView);
+0645:     if (!this.debugCleanView) {
+0646:     this.debugLayer.lineStyle(1, 0x65c878, 0.28);
+0647:     for (let distance = 0; distance <= routeLength(this.editableRoute); distance += 35) {
+0648:       const point = this.worldToScreen(pointAtDistance(this.editableRoute, distance));
+0649:       this.debugLayer.fillStyle(0x65c878, 0.18);
+0650:       this.debugLayer.fillCircle(point.x, point.y, routeWidthAtDistance(this.editableRoute, distance) * this.viewportScale / 2);
+0651:     }
+0652:     this.debugLayer.lineStyle(3, 0x43a85d, 0.95);
+0653:     this.debugLayer.beginPath();
+0654:     this.editableRoute.forEach((routePoint, index) => {
+0655:       const point = this.worldToScreen(routePoint);
+0656:       if (index === 0) this.debugLayer?.moveTo(point.x, point.y); else this.debugLayer?.lineTo(point.x, point.y);
+0657:     });
+0658:     this.debugLayer.strokePath();
+
+--- LINES 665-720 ---
+0665:     blockedZones.forEach(zone => {
+0666:       const topLeft = this.worldToScreen({ x: zone.x, y: zone.y });
+0667:       this.debugLayer?.fillStyle(0x39a9d6, 0.24);
+0668:       this.debugLayer?.fillRect(topLeft.x, topLeft.y, zone.width * this.viewportScale, zone.height * this.viewportScale);
+0669:     });
+0670:     themeZones.forEach(zone => {
+0671:       const top = this.worldToScreen({ x: zone.startX, y: 84 });
+0672:       this.debugLayer?.lineStyle(2, 0xffa34d, 0.8);
+0673:       this.debugLayer?.lineBetween(top.x, top.y, top.x, this.scale.height - 20);
+0674:     });
+0675:     themeZones.forEach((zone, index) => {
+0676:       const label = this.themeDebugLabels[index];
+0677:       const screenPoint = this.worldToScreen({ x: (zone.startX + zone.endX) / 2, y: this.cameraY + 150 / this.viewportScale });
+0678:       label?.setPosition(screenPoint.x, screenPoint.y);
+0679:       label?.setVisible(screenPoint.x >= -80 && screenPoint.x <= this.scale.width + 80);
+0680:     });
+0681:     const foot = this.worldToScreen(pointAtDistance(this.editableRoute, this.distance));
+0682:     this.debugLayer.lineStyle(3, 0xff4f6d, 1);
+0683:     this.debugLayer.strokeCircle(foot.x, foot.y, 9);
+0684:     }
+0685:     const theme = themeZones.find(zone => {
+0686:       const point = pointAtDistance(this.editableRoute, this.distance);
+0687:       return point.x >= zone.startX && point.x <= zone.endX;
+0688:     });
+0689:     if (theme && theme.id !== this.lastThemeId) {
+0690:       this.lastThemeId = theme.id;
+0691:       window.dispatchEvent(new CustomEvent('pikipick:phaser-theme-changed', { detail: { id: theme.id, label: theme.label } }));
+0692:     }
+0693:     if (this.debugText) this.debugText.setText(`DEBUG  path points: ${this.editableRoute.length}  |  world: ${WORLD_WIDTH} x ${WORLD_HEIGHT}\nzone: ${theme?.label ?? '연결 구간'}  |  cameraX: ${Math.round(this.cameraX)}\nwalk width: ${Math.round(routeWidthAtDistance(this.editableRoute, this.distance))}px  |  blue = blocked\nfoot contact: (${Math.round(pointAtDistance(this.editableRoute, this.distance).x)}, ${Math.round(pointAtDistance(this.editableRoute, this.distance).y)})\nYellow: drag  |  Double-click: add  |  Alt-click: delete\nRed ring: foot contact`);
+0694:   }
+0695: }
+0696: 
+0697: export function SecretLandPhaserScene() {
+0698:   const hostRef = useRef<HTMLDivElement>(null);
+0699:   const gameRef = useRef<Phaser.Game | null>(null);
+0700:   const debugEnabled = new URLSearchParams(window.location.search).has('debug');
+0701:   const [debugRouteText, setDebugRouteText] = useState('경로점을 드래그하면 좌표가 여기에 표시됩니다.');
+0702:   const [copyStatus, setCopyStatus] = useState('');
+0703:   const [currentTheme, setCurrentTheme] = useState('새싹 언덕');
+0704: 
+0705:   useEffect(() => {
+0706:     if (!debugEnabled) return undefined;
+0707:     const handleRouteUpdate = (event: Event) => {
+0708:       const detail = (event as CustomEvent<{ text?: string }>).detail;
+0709:       if (detail?.text) setDebugRouteText(detail.text);
+0710:     };
+0711:     const handleRouteCopied = (event: Event) => {
+0712:       const success = (event as CustomEvent<{ success?: boolean }>).detail?.success;
+0713:       setCopyStatus(success ? '복사됨' : '브라우저 클립보드 권한을 확인하세요.');
+0714:     };
+0715:     const handleThemeChanged = (event: Event) => {
+0716:       const label = (event as CustomEvent<{ label?: string }>).detail?.label;
+0717:       if (label) setCurrentTheme(label);
+0718:     };
+0719:     window.addEventListener('pikipick:phaser-route-updated', handleRouteUpdate);
+0720:     window.addEventListener('pikipick:phaser-route-copied', handleRouteCopied);
+
+=================================================================
+FILE: frontend/src/game/rewards/draftBadgeRules.ts
+=================================================================
+TOTAL_LINES: 102
+
+--- LINES 1-102 ---
+0001: import { countingLevels } from '../learning/counting';
+0002: import { mukLevels } from '../learning/mukJjiPpa';
+0003: import { numberLevels } from '../learning/numbers';
+0004: import { patternLevels } from '../learning/patterns';
+0005: import type { LearningGameId } from '../learning/types';
+0006: 
+0007: /** Review-only projections. These IDs are NOT the legacy badge catalogue IDs. */
+0008: export type RewardGameId = 'RPS' | LearningGameId | 'EXPRESSION';
+0009: export const rewardGames: readonly RewardGameId[] = ['RPS', 'MUK_JJI_PPA', 'COUNTING', 'NUMBER', 'PATTERN', 'EXPRESSION'];
+0010: export const rewardGameLabels: Record<RewardGameId, string> = {
+0011:   RPS: '가위바위보', MUK_JJI_PPA: '묵찌빠', COUNTING: '수 세기 놀이', NUMBER: '숫자 놀이', PATTERN: '패턴·순서 놀이', EXPRESSION: '표현 놀이',
+0012: };
+0013: export const rewardThemes = ['새싹 언덕', '마법 샘', '무지개 다리', '구름 정원', '별빛 궁전'] as const;
+0014: export interface BadgeRule {
+0015:   id: string; gameId: RewardGameId; levelId?: string; ruleId: string;
+0016:   kind: 'experience' | 'independent' | 'creation'; title: string;
+0017: }
+0018: const levels = { MUK_JJI_PPA: mukLevels, COUNTING: countingLevels, NUMBER: numberLevels, PATTERN: patternLevels };
+0019: export const draftBadgeRules: readonly BadgeRule[] = [
+0020:   ...rewardGames.map(gameId => ({ id: `draft-v1:${gameId}:experience`, gameId, ruleId: 'first-experience', kind: 'experience' as const, title: `${rewardGameLabels[gameId]} 첫 경험` })),
+0021:   ...Object.entries(levels).flatMap(([gameId, entries]) => entries.map(level => ({
+0022:     id: `draft-v1:${gameId}:level-${level.id}`, gameId: gameId as LearningGameId, levelId: String(level.id),
+0023:     ruleId: level.ruleId, kind: 'independent' as const, title: `${rewardGameLabels[gameId as LearningGameId]} · ${level.title}`,
+0024:   }))),
+0025:   ...(['WIN', 'LOSE', 'DRAW'] as const).map(mode => ({ id: `draft-v1:RPS:${mode}`, gameId: 'RPS' as const,
+0026:     levelId: mode, ruleId: `rps-${mode.toLowerCase()}`, kind: 'independent' as const, title: `가위바위보 ${mode} 독립 수행` })),
+0027:   ...(['ROCK', 'SCISSORS', 'PAPER'] as const).map(gesture => ({ id: `draft-v1:EXPRESSION:${gesture}`, gameId: 'EXPRESSION' as const,
+0028:     levelId: gesture, ruleId: `creation-${gesture.toLowerCase()}`, kind: 'creation' as const, title: `${gesture} 작품 완성` })),
+0029: ];
+0030: 
+0031: export interface RewardEvidence {
+0032:   /** DB player IDs and unattributed browser records must never be combined. */
+0033:   scope: string;
+0034:   attempts: Partial<Record<RewardGameId, number>>;
+0035:   independent: Partial<Record<RewardGameId, Record<string, number>>>;
+0036:   works: readonly { id: string; gesture: string }[];
+0037: }
+0038: export interface DraftPolicy { independentAttempts: number }
+0039: export const draftPolicy: DraftPolicy = { independentAttempts: 3 };
+0040: const count = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
+0041: 
+0042: export function evaluateDraftBadges(evidence: RewardEvidence, policy: DraftPolicy = draftPolicy) {
+0043:   if (!evidence.scope.trim()) throw new Error('An explicit evidence scope is required');
+0044:   if (!count(policy.independentAttempts) || policy.independentAttempts < 1) throw new Error('Invalid draft threshold');
+0045:   // Duplicated artwork IDs never produce more badges; conflicting IDs are not evidence.
+0046:   const works = new Map<string, string>();
+0047:   const conflicts = new Set<string>();
+0048:   for (const work of evidence.works) {
+0049:     if (!work.id || !['ROCK', 'SCISSORS', 'PAPER'].includes(work.gesture)) continue;
+0050:     if (works.has(work.id) && works.get(work.id) !== work.gesture) conflicts.add(work.id);
+0051:     works.set(work.id, work.gesture);
+0052:   }
+0053:   const gestures = new Set([...works].filter(([id]) => !conflicts.has(id)).map(([, gesture]) => gesture));
+0054:   return draftBadgeRules.map(rule => {
+0055:     let observed: number | undefined;
+0056:     const required = rule.kind === 'independent' ? policy.independentAttempts : 1;
+0057:     if (rule.kind === 'experience') observed = evidence.attempts[rule.gameId];
+0058:     else if (rule.kind === 'independent') observed = evidence.independent[rule.gameId]?.[rule.levelId!];
+0059:     else observed = gestures.has(rule.levelId!) ? 1 : 0;
+0060:     return { ...rule, scope: evidence.scope, observed, required,
+0061:       status: !count(observed) ? 'insufficient-data' as const : observed >= required ? 'eligible' as const : 'not-yet' as const };
+0062:   });
+0063: }
+0064: 
+0065: export type ThemeThresholds = readonly [0, number | null, number | null, number | null, number | null];
+0066: export const unconfirmedThemeThresholds: ThemeThresholds = [0, null, null, null, null];
+0067: 
+0068: /** Pure preview: never changes Phaser bounds, DB, localStorage or legacy unlocks. */
+0069: export function previewThemeUnlocks(
+0070:   candidateIds: readonly string[], thresholds: ThemeThresholds = unconfirmedThemeThresholds,
+0071:   capacity = draftBadgeRules.length,
+0072: ) {
+0073:   if (thresholds.length !== 5 || thresholds[0] !== 0 || !count(capacity)) throw new Error('Invalid theme policy');
+0074:   let previous = -1;
+0075:   for (const threshold of thresholds) {
+0076:     if (threshold === null) continue;
+0077:     if (!count(threshold) || threshold <= previous) throw new Error('Thresholds must increase in theme order');
+0078:     previous = threshold;
+0079:   }
+0080:   const knownIds = new Set(draftBadgeRules.map(rule => rule.id));
+0081:   const total = new Set(candidateIds.filter(id => knownIds.has(id))).size;
+0082:   let precedingReachable = true;
+0083:   return rewardThemes.map((theme, index) => {
+0084:     const required = thresholds[index];
+0085:     const reachable: boolean = precedingReachable && required !== null && required <= capacity && total >= required;
+0086:     const status = index === 0 ? 'start' : required === null ? 'unconfirmed' : required > capacity ? 'unreachable' : reachable ? 'would-unlock' : 'would-lock';
+0087:     precedingReachable = reachable;
+0088:     return { theme, required, total, status };
+0089:   });
+0090: }
+0091: 
+0092: /** Each snapshot is one observed step, not elapsed time. Repeated evidence is idempotent. */
+0093: export function simulateBadgePacing(snapshots: readonly RewardEvidence[], policy: DraftPolicy = draftPolicy) {
+0094:   const awardedByScope = new Map<string, Set<string>>();
+0095:   return snapshots.map((snapshot, index) => {
+0096:     const seen = awardedByScope.get(snapshot.scope) ?? new Set<string>();
+0097:     const eligible = evaluateDraftBadges(snapshot, policy).filter(rule => rule.status === 'eligible');
+0098:     const newIds = eligible.filter(rule => !seen.has(rule.id)).map(rule => rule.id);
+0099:     newIds.forEach(id => seen.add(id)); awardedByScope.set(snapshot.scope, seen);
+0100:     return { step: index + 1, scope: snapshot.scope, newIds, total: seen.size };
+0101:   });
+0102: }
+
+=================================================================
+FILE: frontend/src/components/LearningGames.tsx
+=================================================================
+TOTAL_LINES: 219
+
+--- LINES 1-17 ---
+0001: import { useEffect, useMemo, useState } from 'react';
+0002: import { learningRecordingService } from '../game/learning/learningApiRecorder';
+0003: import { PikiHand } from './PikiHand';
+0004: import { PikiCharacter } from './PikiCharacter';
+0005: import type { Gesture } from '../game/types';
+0006: import { chooseLearningLevel, readLearningProgress, saveLearningProgress, suggestNextLevel, updateLearningProgress } from '../game/learning/storage';
+0007: import type { LearningGameId, LearningLevelConfig, LearningProgress } from '../game/learning/types';
+0008: import { createMukProblem, correctMukChoice, gestureName, judgeMukProblem, mukLevels, type MukProblem } from '../game/learning/mukJjiPpa';
+0009: import { createCountingProblem, countingLevels, isCountingAnswer, type CountingProblem } from '../game/learning/counting';
+0010: import { createNumberProblem, isNumberAnswer, numberLevels, type NumberProblem } from '../game/learning/numbers';
+0011: import { createPatternProblem, isPatternAnswer, patternLevels, type PatternProblem, type PatternSymbol } from '../game/learning/patterns';
+0012: import './LearningGames.css';
+0013: 
+0014: interface LearningGamesProps { gameId: LearningGameId; onBack: () => void; }
+0015: type LearningProblem = MukProblem | CountingProblem | NumberProblem | PatternProblem;
+0016: 
+0017: const gameTitles: Record<LearningGameId, { title: string; subtitle: string; levels: readonly LearningLevelConfig[] }> = {
+
+--- LINES 124-189 ---
+0124:     return () => window.clearInterval(timer);
+0125:   }, [problem.id]);
+0126: 
+0127:   useEffect(() => {
+0128:     return () => {
+0129:       learningRecordingService.close(gameId);
+0130:     };
+0131:   }, [gameId]);
+0132: 
+0133:   const nextLevelAvailable = useMemo(() => suggestNextLevel(progress) && progress.currentLevel < game.levels.length, [game.levels.length, progress]);
+0134:   const recordAnswer = (
+0135:     correct: boolean,
+0136:     message: string,
+0137:     selectedAnswer: string | number,
+0138:   ) => {
+0139:     if (feedback) return;
+0140:     const next = updateLearningProgress(progress, {
+0141:       ruleId: problem.ruleId,
+0142:       correct,
+0143:       usedHint: hint,
+0144:       touchEvents,
+0145:       problem: { id: problem.id, level: problem.level, ruleId: problem.ruleId },
+0146:     });
+0147:     setProgress(next);
+0148:     saveLearningProgress(next);
+0149: 
+0150:     learningRecordingService.record(gameId, {
+0151:       problemId: problem.id,
+0152:       level: problem.level,
+0153:       ruleId: problem.ruleId,
+0154:       correct,
+0155:       usedHint: hint,
+0156:       touchEvents,
+0157:       selectedAnswer,
+0158:     });
+0159: 
+0160:     setFeedback({ correct, message });
+0161:   };
+0162: 
+0163:   const answerMuk = (choice: Gesture) => recordAnswer(judgeMukProblem(problem as MukProblem, choice), `다음에는 ${gestureName(correctMukChoice(problem as MukProblem))}도 살펴봐요.`, choice);
+0164:   const answerCounting = (value: number) => {
+0165:     const counting = problem as CountingProblem;
+0166:     recordAnswer(isCountingAnswer(counting, value), `${counting.target}개의 사물을 찾았어요. 다시 세어도 괜찮아요.`, value);
+0167:   };
+0168:   const answerNumber = (value: number) => {
+0169:     const number = problem as NumberProblem;
+0170:     recordAnswer(isNumberAnswer(number, value), `정답은 ${number.answer}이에요. 숫자와 그림을 함께 봤어요.`, value);
+0171:   };
+0172:   const answerPattern = (value: PatternSymbol) => {
+0173:     const pattern = problem as PatternProblem;
+0174:     recordAnswer(isPatternAnswer(pattern, value), `다음 그림은 ${patternLabels[pattern.answer]}이에요.`, value);
+0175:   };
+0176: 
+0177:   const nextProblem = () => {
+0178:     setProblem(problemFor(gameId, progress.currentLevel, progress.currentProblemIndex));
+0179:     setSelectedItems(new Set());
+0180:     setFeedback(null);
+0181:     setHint(false);
+0182:     setTouchEvents(0);
+0183:   };
+0184:   const selectLevel = (level: number) => {
+0185:     const next = chooseLearningLevel(progress, level);
+0186:     setProgress(next);
+0187:     saveLearningProgress(next);
+0188:     setProblem(problemFor(gameId, next.currentLevel, next.currentProblemIndex));
+0189:     setSelectedItems(new Set());
+
+=================================================================
+FILE: frontend/src/game/learning/learningApiRecorder.ts
+=================================================================
+TOTAL_LINES: 604
+
+--- LINES 5-27 ---
+0005:   import.meta.env.VITE_API_BASE_URL ||
+0006:   'http://localhost:8000'
+0007: ).replace(/\/$/, '');
+0008: 
+0009: // 백엔드 검증 완료 전에는 실제 전송하지 않는다.
+0010: const ENABLED =
+0011:   import.meta.env.DEV &&
+0012:   import.meta.env.VITE_LEARNING_API_RECORDING_ENABLED === 'true';
+0013: 
+0014: const PLAYER_KEY = 'pikipick.api.player.v1';
+0015: const OUTBOX_KEY = 'pikipick.learning.api.outbox.v1';
+0016: 
+0017: const MAX_SESSIONS = 100;
+0018: const MAX_EVENTS_PER_SESSION = 500;
+0019: const MAX_TOTAL_EVENTS = 500;
+0020: const RETRY_DELAY_MS = 10000;
+0021: 
+0022: const uuidPattern =
+0023:   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+0024: 
+0025: const tokenPattern = /^[a-f0-9]{64}$/;
+0026: 
+0027: interface LearningContract {
+
+--- LINES 29-49 ---
+0029:   mode: string;
+0030:   version: string;
+0031: }
+0032: 
+0033: // LearningGameId 네 종류와 정확히 대응하는 타입
+0034: const contracts: Record<LearningGameId, LearningContract> = {
+0035:   MUK_JJI_PPA: {
+0036:     slug: 'muk-jji-ppa',
+0037:     mode: 'ATTACK',
+0038:     version: '1.0.0',
+0039:   },
+0040:   COUNTING: {
+0041:     slug: 'finger-count',
+0042:     mode: 'COUNT',
+0043:     version: '1.0.0',
+0044:   },
+0045:   NUMBER: {
+0046:     slug: 'number-play',
+0047:     mode: 'ADD',
+0048:     version: '1.0.0',
+0049:   },
+
+--- LINES 100-120 ---
+0100: function isLearningGameId(
+0101:   value: unknown,
+0102: ): value is LearningGameId {
+0103:   return (
+0104:     typeof value === 'string' &&
+0105:     Object.prototype.hasOwnProperty.call(contracts, value)
+0106:   );
+0107: }
+0108: 
+0109: function isValidEvent(value: unknown): value is ApiEvent {
+0110:   if (!value || typeof value !== 'object') {
+0111:     return false;
+0112:   }
+0113: 
+0114:   const event = value as Partial<ApiEvent>;
+0115: 
+0116:   return (
+0117:     typeof event.client_event_id === 'string' &&
+0118:     uuidPattern.test(event.client_event_id) &&
+0119:     Number.isInteger(event.sequence) &&
+0120:     (event.sequence ?? 0) > 0 &&
+
+--- LINES 259-282 ---
+0259:   private retryAt = 0;
+0260: 
+0261:   private warned = false;
+0262: 
+0263:   public status: LearningRecordingStatus =
+0264:     ENABLED ? 'idle' : 'disabled';
+0265: 
+0266:   constructor() {
+0267:     if (!ENABLED || typeof window === 'undefined') {
+0268:       return;
+0269:     }
+0270: 
+0271:     this.queue = readQueue();
+0272: 
+0273:     // 이전 방문 중 종료되지 않은 놀이 세션 정리
+0274:     for (const job of this.queue) {
+0275:       if (!job.closed) {
+0276:         this.finish(job);
+0277:       }
+0278:     }
+0279: 
+0280:     saveQueue(this.queue);
+0281: 
+0282:     void this.flush();
+
+--- LINES 317-341 ---
+0317:   }
+0318: 
+0319:   /**
+0320:    * 아이가 문제에 답하여 결과가 확정된 경우에만 실행.
+0321:    */
+0322:   public record(
+0323:     gameId: LearningGameId,
+0324:     answer: LearningAnswerRecord,
+0325:   ): void {
+0326:     if (!ENABLED || typeof window === 'undefined') {
+0327:       return;
+0328:     }
+0329: 
+0330:     if (
+0331:       typeof answer.problemId !== 'string' ||
+0332:       !answer.problemId ||
+0333:       typeof answer.ruleId !== 'string' ||
+0334:       !answer.ruleId ||
+0335:       !Number.isInteger(answer.level) ||
+0336:       answer.level < 1 ||
+0337:       typeof answer.correct !== 'boolean' ||
+0338:       typeof answer.usedHint !== 'boolean' ||
+0339:       !Number.isInteger(answer.touchEvents) ||
+0340:       answer.touchEvents < 0
+0341:     ) {
+
+--- LINES 420-440 ---
+0420: 
+0421:   /**
+0422:    * 놀이 화면을 나갈 때 세션 종료.
+0423:    */
+0424:   public close(gameId: LearningGameId): void {
+0425:     if (!ENABLED) {
+0426:       return;
+0427:     }
+0428: 
+0429:     const job = this.active.get(gameId);
+0430: 
+0431:     if (!job) {
+0432:       return;
+0433:     }
+0434: 
+0435:     this.finish(job);
+0436:     this.active.delete(gameId);
+0437: 
+0438:     void this.flush();
+0439:   }
+0440: 
+
+--- LINES 482-502 ---
+0482:     return response.json() as Promise<ApiResponse>;
+0483:   }
+0484: 
+0485:   public flush(force = false): Promise<void> {
+0486:     if (
+0487:       !ENABLED ||
+0488:       typeof window === 'undefined'
+0489:     ) {
+0490:       return Promise.resolve();
+0491:     }
+0492: 
+0493:     if (this.inFlight) {
+0494:       return this.inFlight;
+0495:     }
+0496: 
+0497:     if (
+0498:       this.queue.length === 0 ||
+0499:       (!force && Date.now() < this.retryAt)
+0500:     ) {
+0501:       return Promise.resolve();
+0502:     }
+
+--- LINES 520-542 ---
+0520:       });
+0521: 
+0522:     return this.inFlight;
+0523:   }
+0524: 
+0525:   private async sendPending(): Promise<void> {
+0526:     for (const job of [...this.queue]) {
+0527:       const contract = contracts[job.gameId];
+0528: 
+0529:       if (!contract) {
+0530:         throw new Error(
+0531:           `Unknown learning game: ${job.gameId}`,
+0532:         );
+0533:       }
+0534: 
+0535:       if (!job.serverId) {
+0536:         const session = await this.post(
+0537:           '/api/sessions',
+0538:           {
+0539:             activity_slug: contract.slug,
+0540:             activity_version: contract.version,
+0541:             client_session_id: job.clientId,
+0542:             player_id: job.playerId,

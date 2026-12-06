@@ -1,17 +1,79 @@
 import json
 import unittest
 from uuid import uuid4
+from datetime import timedelta
 
 from sqlalchemy import create_engine, event, inspect, select
 from sqlalchemy.pool import StaticPool
 
 from backend.database import Database
-from backend.migrate import apply_migrations, seed_activities, seed_learning_activities, seed_reward_catalog
-from backend.models import Activity, ActivityVersion
+from backend.migrate import apply_migrations, seed_activities, seed_expression_activity, seed_learning_activities, seed_reward_catalog
+from backend.models import (Activity, ActivityVersion, Player, TeacherAccount, Institution, EnrolledChild,
+                            InstitutionPlayLease, TeacherChildAssignment, TeacherInstitutionMembership, utcnow)
+from backend.main import hash_token, hash_password
+from backend.reward_models import BadgeDefinition, PlayerBadge
+from backend.reward_service import reconcile_rewards
+from backend.reward_catalog_preflight import read_frontend_catalog
+from backend.reward_rules import active_badge_rules
 from backend.tests.test_api import LiveApi
+from backend.settings import Settings
 
 
 class RewardIntegrationTests(unittest.TestCase):
+    def test_expression_evidence_and_theme_thresholds(self):
+        from types import SimpleNamespace
+        from backend.reward_service import _is_eligible
+        from backend.reward_policy import calculate_theme_states
+        from backend.reward_rules import active_badge_rules
+        rules = {r.slug: r for r in active_badge_rules()}
+        session = SimpleNamespace(id='s')
+        sessions = [(session, 'imagination-expression')]
+        def ev(kind, details): return SimpleNamespace(session_id='s', event_type=kind, details=details)
+        starts = [ev('creative_activity_started', {'activity_id': name}) for name in ('number-paint', 'magic-garden', 'block-workshop')]
+        save = {'activity_id':'number-paint', 'work_id':'x', 'revision':1, 'status':'draft', 'content_count':0}
+        self.assertTrue(_is_eligible(rules['draft-v1:EXPRESSION:experience'], sessions, starts[:1]))
+        self.assertFalse(_is_eligible(rules['draft-v1:EXPRESSION:ROCK'], sessions, [ev('creative_work_saved', save)]))
+        save['content_count'] = 1
+        self.assertTrue(_is_eligible(rules['draft-v1:EXPRESSION:ROCK'], sessions, [ev('creative_work_saved', save)]))
+        self.assertFalse(_is_eligible(rules['draft-v1:EXPRESSION:SCISSORS'], sessions, starts[:2]))
+        self.assertTrue(_is_eligible(rules['draft-v1:EXPRESSION:SCISSORS'], sessions, starts))
+        self.assertNotIn('draft-v1:EXPRESSION:PAPER', rules)
+        thresholds = dict(zip(('sprout-hill','magic-spring','rainbow-bridge','cloud-garden','starlight-palace'), (4,8,11,21,34)))
+        for index, threshold in enumerate(thresholds.values()):
+            earlier = set(list(thresholds)[:index])
+            self.assertFalse(calculate_theme_states(thresholds, threshold-1, earlier)[index]['eligible'])
+            self.assertTrue(calculate_theme_states(thresholds, threshold, earlier)[index]['eligible'])
+
+    def test_expression_rewards_are_idempotent_and_ignore_empty_work(self):
+        token = 'synthetic_' + uuid4().hex
+        status, session = self.api.request('POST', '/api/sessions', {
+            'activity_slug':'imagination-expression', 'activity_version':'1.0.0', 'mode':'CREATE',
+            'client_session_id':str(uuid4()), 'player_id':str(uuid4()), 'session_token':token})
+        self.assertEqual(status, 201)
+        endpoint = f"/api/sessions/{session['id']}/events"
+        def send(sequence, kind, details):
+            payload = {'client_event_id':str(uuid4()), 'sequence':sequence, 'event_type':kind,
+                       'occurred_at':'2026-12-02T00:00:00Z', 'details':details}
+            code, data = self.api.request('POST', endpoint, payload, token)
+            self.assertEqual(code, 201, data)
+            return payload, data
+        _, first = send(1, 'creative_activity_started', {'activity_id':'number-paint'})
+        self.assertIn('draft-v1:EXPRESSION:experience', first['reward_delta']['awarded_badges'])
+        empty = {'activity_id':'number-paint','work_id':'work-1','revision':1,'status':'draft','content_count':0}
+        _, result = send(2, 'creative_work_saved', empty)
+        self.assertNotIn('draft-v1:EXPRESSION:ROCK', result['reward_delta']['awarded_badges'])
+        saved = {**empty, 'revision':2, 'content_count':1}
+        payload, result = send(3, 'creative_work_saved', saved)
+        self.assertIn('draft-v1:EXPRESSION:ROCK', result['reward_delta']['awarded_badges'])
+        self.assertEqual(self.api.request('POST', endpoint, payload, token)[0], 200)
+        send(4, 'creative_activity_started', {'activity_id':'magic-garden'})
+        _, result = send(5, 'creative_activity_started', {'activity_id':'block-workshop'})
+        self.assertIn('draft-v1:EXPRESSION:SCISSORS', result['reward_delta']['awarded_badges'])
+        _, rewards = self.api.request('GET', f"/api/sessions/{session['id']}/rewards", token=token)
+        slugs = [badge['slug'] for badge in rewards['badges']]
+        for suffix in ('experience', 'ROCK', 'SCISSORS'):
+            self.assertEqual(slugs.count('draft-v1:EXPRESSION:' + suffix), 1)
+
     def setUp(self):
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 
@@ -22,12 +84,154 @@ class RewardIntegrationTests(unittest.TestCase):
         apply_migrations(engine, include_rewards=True)
         seed_activities(engine)
         seed_learning_activities(engine, activate=True)
-        seed_reward_catalog(engine, activate=True)
+        # Synthetic thresholds exist only in this isolated SQLite test fixture.
+        # Production theme policy remains unapproved until the owner supplies it.
+        test_approved_slugs = {entry.slug for entry in read_frontend_catalog()
+                               if entry.slug in {rule.slug for rule in active_badge_rules()}}
+        seed_reward_catalog(
+            engine, activate=True, approve_badge_catalog=True,
+            approved_badge_slugs=test_approved_slugs,
+            theme_requirements={"sprout-hill": 4, "magic-spring": 10,
+                                "rainbow-bridge": 20, "cloud-garden": 30,
+                                "starlight-palace": 40},
+            approve_theme_policy=True, activate_themes=True,
+        )
+        seed_expression_activity(engine, activate=True)
         self.database = Database(engine=engine)
         self.api = LiveApi(self.database)
 
     def tearDown(self):
         self.api.close()
+
+    def test_production_learning_requires_institution_authorization(self):
+        apply_migrations(self.database.engine, include_lms=True, include_legacy_institution=True)
+        self.database.settings = Settings(profile='production')
+        for slug, mode in [('finger-count', 'COUNT'), ('imagination-expression', 'CREATE')]:
+            payload = {'activity_slug': slug, 'activity_version': '1.0.0',
+                       'client_session_id': str(uuid4()), 'player_id': str(uuid4()),
+                       'session_token': 'a' * 64, 'mode': mode}
+            status, _ = self.api.request('POST', '/api/sessions', payload)
+            self.assertEqual(status, 401)
+            payload['institution_play_token'] = 'invalid-' + 'a' * 64
+            status, _ = self.api.request('POST', '/api/sessions', payload)
+            self.assertIn(status, (401, 403))
+        child_id, player_id, teacher_id, institution_id = (str(uuid4()) for _ in range(4))
+        token = 'synthetic-institution-' + uuid4().hex
+        with self.database.session_factory() as db:
+            db.add_all([Player(id=player_id), TeacherAccount(id=teacher_id, email='synthetic@example.invalid', password_hash='unused'),
+                        Institution(id=institution_id, name='synthetic')])
+            db.flush()
+            db.add(EnrolledChild(id=child_id, player_id=player_id, institution_id=institution_id))
+            db.flush()
+            db.add(InstitutionPlayLease(player_id=player_id, teacher_id=teacher_id, child_id=child_id,
+                    institution_id=institution_id, token_hash=hash_token(token), expires_at=utcnow()+timedelta(minutes=5)))
+            db.commit()
+        status, result = self.api.request('POST', '/api/sessions', {
+            'activity_slug': 'finger-count', 'activity_version': '1.0.0', 'mode': 'COUNT',
+            'client_session_id': str(uuid4()), 'player_id': player_id, 'session_token': 'b' * 64,
+            'institution_play_token': token})
+        self.assertEqual(status, 201, result)
+        status, _ = self.api.request('POST', '/api/sessions', {
+            'activity_slug': 'finger-count', 'activity_version': '1.0.0', 'mode': 'COUNT',
+            'client_session_id': str(uuid4()), 'player_id': player_id, 'session_token': 'c' * 64,
+            'institution_play_token': token})
+        self.assertEqual(status, 401)
+
+    def test_production_institution_issue_play_end_reissue_and_dashboard(self):
+        apply_migrations(self.database.engine, include_lms=True, include_legacy_institution=True)
+        self.database.settings = Settings(profile='production')
+        player_id, teacher_id, institution_id = (str(uuid4()) for _ in range(3))
+        with self.database.session_factory() as db:
+            db.add_all([Player(id=player_id), TeacherAccount(id=teacher_id, email='e2e-teacher@example.invalid',
+                password_hash=hash_password('isolated-test-password')), Institution(id=institution_id, name='E2E synthetic institution')])
+            db.flush()
+            db.add_all([EnrolledChild(player_id=player_id, institution_id=institution_id),
+                TeacherChildAssignment(teacher_id=teacher_id, player_id=player_id),
+                TeacherInstitutionMembership(teacher_id=teacher_id, institution_id=institution_id)])
+            db.commit()
+        status, login = self.api.request('POST','/api/teacher/auth/login',
+            {'email':'e2e-teacher@example.invalid','password':'isolated-test-password'})
+        self.assertEqual(status,200)
+        teacher_token=login['access_token']
+        status, children=self.api.request('GET','/api/teacher/children',token=teacher_token)
+        self.assertEqual(status,200)
+        self.assertEqual([x['id'] for x in children['children']],[player_id])
+        def lease():
+            code, value=self.api.request('POST',f'/api/teacher/children/{player_id}/institution-play',{},token=teacher_token)
+            self.assertEqual(code,200)
+            return value['institution_play_token']
+        first_lease=lease()
+        wrong_player_payload={'activity_slug':'rock-paper-scissors','activity_version':'1.0.0',
+            'client_session_id':str(uuid4()),'player_id':str(uuid4()),'session_token':'1'*64,
+            'mode':'WIN','institution_play_token':first_lease}
+        self.assertEqual(self.api.request('POST','/api/sessions',wrong_player_payload)[0],403)
+        status, session=self.api.request('POST','/api/sessions',{'activity_slug':'rock-paper-scissors',
+            'activity_version':'1.0.0','client_session_id':str(uuid4()),'player_id':player_id,
+            'session_token':'d'*64,'mode':'WIN','institution_play_token':first_lease})
+        self.assertEqual(status,201)
+        round_event={"client_event_id":str(uuid4()),"sequence":1,"event_type":"round_result",
+            "round_index":1,"success":True,"occurred_at":"2026-12-04T00:00:00Z",
+            "details":{"mode":"WIN","opponent":"ROCK","player":"PAPER"}}
+        self.assertEqual(self.api.request('POST',f"/api/sessions/{session['id']}/events",round_event,session['session_token'])[0],201)
+        end={"client_event_id":str(uuid4()),"sequence":2,"event_type":"session_ended",
+             "occurred_at":"2026-12-04T00:00:00Z","details":{}}
+        self.assertEqual(self.api.request('POST',f"/api/sessions/{session['id']}/events",end,session['session_token'])[0],201)
+        self.assertEqual(self.api.request('POST','/api/sessions',{'activity_slug':'rock-paper-scissors',
+            'activity_version':'1.0.0','client_session_id':str(uuid4()),'player_id':player_id,
+            'session_token':'e'*64,'mode':'WIN','institution_play_token':first_lease})[0],401)
+        second_lease=lease()
+        status, next_session=self.api.request('POST','/api/sessions',{'activity_slug':'rock-paper-scissors',
+            'activity_version':'1.0.0','client_session_id':str(uuid4()),'player_id':player_id,
+            'session_token':'f'*64,'mode':'WIN','institution_play_token':second_lease})
+        self.assertEqual(status,201)
+        dashboard_status,dashboard=self.api.request('GET',f'/api/teacher/children/{player_id}/dashboard',token=teacher_token)
+        self.assertEqual(dashboard_status,200)
+        self.assertGreaterEqual(dashboard['summary']['attempts'],1)
+        self.assertEqual(self.api.request('GET',f'/api/teacher/children/{uuid4()}/dashboard',token=teacher_token)[0],404)
+        self.assertEqual(self.api.request('GET',f"/api/sessions/{session['id']}",token='wrong-token')[0],401)
+        self.assertNotEqual(session['id'],next_session['id'])
+
+    def test_production_guest_cookie_owns_player_identity(self):
+        self.database.settings = Settings(profile='production', guest_auth_secret='synthetic-test-secret-' * 3)
+        self.assertEqual(self.api.request('GET', '/api/guest/session')[0], 403)
+        self.assertEqual(self.api.request('GET', '/api/guest/session', headers={'Origin':'https://untrusted.invalid'})[0], 403)
+        status, guest = self.api.request('GET', '/api/guest/session', headers={'Origin':'http://localhost:5173'})
+        self.assertEqual(status, 200)
+        self.assertEqual(guest['environment'], 'HOME_GUEST')
+        player_id = guest['player_id']
+        with self.database.session_factory() as db:
+            self.assertIsNotNone(db.get(Player, player_id))
+        # A bare UUID is not accepted as identity.
+        body={'activity_slug':'rock-paper-scissors','activity_version':'1.0.0','client_session_id':str(uuid4()),
+              'player_id':str(uuid4()),'session_token':'g'*64,'mode':'WIN'}
+        self.assertEqual(self.api.request('POST','/api/sessions',body)[0],401)
+        # This endpoint-level test demonstrates cookie continuity via explicit cookie header.
+        from backend.main import issue_guest_token, GUEST_TTL_SECONDS
+        expiry=int(utcnow().timestamp())+GUEST_TTL_SECONDS
+        cookie=issue_guest_token(player_id,self.database.settings.guest_auth_secret,expiry)
+        body['player_id']=player_id
+        self.assertEqual(self.api.request('POST','/api/sessions',body,headers={'Cookie':f'pikipick_guest={cookie}'})[0],403)
+        status,session=self.api.request('POST','/api/sessions',body,headers={'Cookie':f'pikipick_guest={cookie}','Origin':'http://localhost:5173'})
+        self.assertEqual(status,201,session)
+        self.assertEqual(session['player_id'],player_id)
+        body['client_session_id']=str(uuid4());body['player_id']=str(uuid4())
+        self.assertEqual(self.api.request('POST','/api/sessions',body,headers={'Cookie':f'pikipick_guest={cookie}','Origin':'http://localhost:5173'})[0],403)
+        invalid=issue_guest_token(player_id,'different-secret-'*3,expiry)
+        body['client_session_id']=str(uuid4());body['player_id']=player_id
+        self.assertEqual(self.api.request('POST','/api/sessions',body,headers={'Cookie':f'pikipick_guest={invalid}','Origin':'http://localhost:5173'})[0],401)
+        expired=issue_guest_token(player_id,self.database.settings.guest_auth_secret,int(utcnow().timestamp())-1)
+        self.assertEqual(self.api.request('POST','/api/sessions',body,headers={'Cookie':f'pikipick_guest={expired}','Origin':'http://localhost:5173'})[0],401)
+
+        # A second guest cannot create a session using the first guest's player UUID.
+        other_player=str(uuid4())
+        other_cookie=issue_guest_token(other_player,self.database.settings.guest_auth_secret,expiry)
+        body['client_session_id']=str(uuid4());body['player_id']=player_id
+        self.assertEqual(self.api.request('POST','/api/sessions',body,
+            headers={'Cookie':f'pikipick_guest={other_cookie}','Origin':'http://localhost:5173'})[0],403)
+        # Session records remain capability-protected; another guest without the
+        # session token cannot read the first guest's session.
+        self.assertEqual(self.api.request('GET',f"/api/sessions/{session['id']}",
+            headers={'Cookie':f'pikipick_guest={other_cookie}'})[0],401)
 
     def test_server_validates_learning_and_awards_idempotently(self):
         player_id = str(uuid4())
@@ -57,13 +261,89 @@ class RewardIntegrationTests(unittest.TestCase):
         self.assertIn("draft-v1:finger-count:experience", slugs)
         self.assertIn("draft-v1:finger-count:level-1", slugs)
         self.assertEqual(len(slugs), len(rewards["badges"]))
-        self.assertTrue(any(item["unlocked"] for item in rewards["themes"]))
+        self.assertFalse(any(item["unlocked"] for item in rewards["themes"]))
 
         # Replaying an identical event is harmless and cannot create another badge.
         status, _ = self.api.request("POST", endpoint, payload, token)
         self.assertEqual(status, 200)
         _, repeated_rewards = self.api.request("GET", f"/api/sessions/{session['id']}/rewards", token=token)
         self.assertEqual(len(slugs), len(repeated_rewards["badges"]))
+
+    def test_four_distinct_badges_unlocks_sprout_hill(self):
+        token = "reward_test_" + uuid4().hex
+        status, session = self.api.request("POST", "/api/sessions", {
+            "activity_slug": "finger-count", "activity_version": "1.0.0",
+            "client_session_id": str(uuid4()), "player_id": str(uuid4()),
+            "session_token": token, "mode": "COUNT",
+        })
+        self.assertEqual(status, 201, session)
+        with self.database.session_factory() as db:
+            definitions = db.scalars(select(BadgeDefinition).where(
+                BadgeDefinition.is_active.is_(True)).limit(4)).all()
+            self.assertEqual(len(definitions), 4)
+            for definition in definitions:
+                db.add(PlayerBadge(player_id=session["player_id"], badge_id=definition.id,
+                                   source_session_id=session["id"]))
+            delta = reconcile_rewards(db, session["player_id"], session["id"])
+            db.commit()
+        self.assertIn("sprout-hill", delta["unlocked_themes"])
+
+    def test_expression_milestones_award_once_without_scoring(self):
+        token = "reward_test_" + uuid4().hex
+        status, session = self.api.request("POST", "/api/sessions", {
+            "activity_slug": "imagination-expression", "activity_version": "1.0.0",
+            "client_session_id": str(uuid4()), "player_id": str(uuid4()),
+            "session_token": token, "mode": "CREATE",
+        })
+        self.assertEqual(status, 201, session)
+        endpoint = f"/api/sessions/{session['id']}/events"
+        payload = {
+            "client_event_id": str(uuid4()), "sequence": 1,
+            "event_type": "creative_activity_started", "occurred_at": "2026-12-02T00:00:00Z",
+            "details": {"activity_id": "magic-garden"},
+        }
+        status, acknowledgement = self.api.request("POST", endpoint, payload, token)
+        self.assertEqual(status, 201, acknowledgement)
+        self.assertIn("draft-v1:EXPRESSION:experience", acknowledgement["reward_delta"]["awarded_badges"])
+        status, repeated = self.api.request("POST", endpoint, payload, token)
+        self.assertEqual(status, 200, repeated)
+        self.assertEqual(repeated["reward_delta"]["awarded_badges"], [])
+        saved = {
+            "client_event_id": str(uuid4()), "sequence": 2,
+            "event_type": "creative_work_saved", "occurred_at": "2026-12-02T00:01:00Z",
+            "details": {"activity_id": "magic-garden", "work_id": "garden-test-1",
+                        "revision": 1, "status": "draft"},
+        }
+        status, save_ack = self.api.request("POST", endpoint, saved, token)
+        self.assertEqual(status, 201, save_ack)
+        self.assertEqual(save_ack["reward_delta"]["awarded_badges"], [])
+        completed = {
+            "client_event_id": str(uuid4()), "sequence": 3,
+            "event_type": "creative_work_completed", "occurred_at": "2026-12-02T00:02:00Z",
+            "details": {"activity_id": "magic-garden", "work_id": "garden-test-1",
+                        "revision": 2, "status": "completed"},
+        }
+        status, complete_ack = self.api.request("POST", endpoint, completed, token)
+        self.assertEqual(status, 201, complete_ack)
+        self.assertEqual(complete_ack["reward_delta"]["awarded_badges"], [])
+        status, rewards = self.api.request("GET", f"/api/sessions/{session['id']}/rewards", token=token)
+        self.assertEqual(status, 200, rewards)
+        self.assertEqual(rewards["earned_badge_count"], 1)
+
+    def test_creative_events_cannot_claim_learning_scores_or_cross_activity(self):
+        token = "reward_test_" + uuid4().hex
+        status, session = self.api.request("POST", "/api/sessions", {
+            "activity_slug": "finger-count", "activity_version": "1.0.0",
+            "client_session_id": str(uuid4()), "player_id": str(uuid4()),
+            "session_token": token, "mode": "COUNT",
+        })
+        self.assertEqual(status, 201, session)
+        status, body = self.api.request("POST", f"/api/sessions/{session['id']}/events", {
+            "client_event_id": str(uuid4()), "sequence": 1,
+            "event_type": "creative_activity_started", "occurred_at": "2026-12-02T00:00:00Z",
+            "success": True, "details": {"activity_id": "number-paint"},
+        }, token)
+        self.assertEqual(status, 422, body)
 
     def test_forged_learning_result_is_rejected(self):
         token = "reward_test_" + uuid4().hex

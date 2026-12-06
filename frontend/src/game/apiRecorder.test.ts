@@ -4,6 +4,7 @@ import { initialState, type GameState } from './reducer';
 import type { GameMode } from './types';
 
 const serverId = '11111111-1111-4111-8111-111111111111';
+const guestId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const eventId = '22222222-2222-4222-8222-222222222222';
 function storage() {
   const values = new Map<string, string>();
@@ -17,6 +18,9 @@ function result(mode: GameMode = 'WIN'): GameState {
     result: { mode, player: mode === 'WIN' ? 'PAPER' : mode === 'LOSE' ? 'SCISSORS' : 'ROCK', opponent: 'ROCK', success: true } };
 }
 const successTransport = () => vi.fn(async (url: string, init: RequestInit) => {
+  if (url.endsWith('/api/guest/session')) {
+    return new Response(JSON.stringify({ player_id: guestId, environment: 'HOME_GUEST' }));
+  }
   const body = JSON.parse(init.body as string);
   return new Response(JSON.stringify(url.endsWith('/events') ? { id: eventId, client_event_id: body.client_event_id } : { id: serverId }), { status: 201 });
 });
@@ -36,15 +40,18 @@ describe('optional API recording', () => {
     recorder.observe(state);
     recorder.observe(state); // StrictMode 또는 반복 렌더링 상황
     await recorder.flush();
-    expect(transport.mock.calls).toHaveLength(2);
-    const session = JSON.parse(transport.mock.calls[0][1].body as string);
-    const saved = JSON.parse(transport.mock.calls[1][1].body as string);
+    expect(transport.mock.calls).toHaveLength(3);
+    expect(transport.mock.calls[0][0]).toBe('http://localhost:8000/api/guest/session');
+    expect(transport.mock.calls[0][1].credentials).toBe('include');
+    const session = JSON.parse(transport.mock.calls[1][1].body as string);
+    const saved = JSON.parse(transport.mock.calls[2][1].body as string);
+    expect(session.player_id).toBe(guestId);
     expect(session.mode).toBe(mode);
     expect(session.activity_slug).toBe('rock-paper-scissors');
     expect(saved.details).toMatchObject({ mode, player: state.result!.player, opponent: state.result!.opponent });
     expect(saved.round_index).toBe(1);
     expect(saved.success).toBe(true);
-    expect(transport.mock.calls[1][1].headers).toMatchObject({ Authorization: `Bearer ${session.session_token}` });
+    expect(transport.mock.calls[2][1].headers).toMatchObject({ Authorization: `Bearer ${session.session_token}` });
     expect(state).toEqual(before);
     expect(local.getItem('pikipick.records.v1')).toBe('{"successCount":8,"partyCount":1}');
     expect(recorder.status).toBe('synced');
@@ -54,6 +61,9 @@ describe('optional API recording', () => {
     const local = storage();
     let loseResponse = true;
     const transport = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/api/guest/session')) {
+        return new Response(JSON.stringify({ player_id: guestId, environment: 'HOME_GUEST' }));
+      }
       const body = JSON.parse(init.body as string);
       if (url.endsWith('/events') && loseResponse) { loseResponse = false; throw new TypeError('network unavailable'); }
       return new Response(JSON.stringify(url.endsWith('/events') ? { id: eventId, client_event_id: body.client_event_id } : { id: serverId }));
@@ -96,7 +106,9 @@ describe('optional API recording', () => {
 
   it('never marks an invalid server response as synced and tolerates broken storage', async () => {
     const local = storage(); local.setItem(outboxKey, 'broken-json');
-    const recorder = new GameApiRecorder('http://localhost:8000', local, async () => new Response('{"id":"invalid"}'));
+    const recorder = new GameApiRecorder('http://localhost:8000', local, async url => url.endsWith('/api/guest/session')
+      ? new Response(JSON.stringify({ player_id: guestId, environment: 'HOME_GUEST' }))
+      : new Response('{"id":"invalid"}'));
     recorder.observe(playing()); recorder.observe(result()); await recorder.flush();
     expect(recorder.status).toBe('offline');
     expect(JSON.parse(local.getItem(outboxKey)!)[0].events).toHaveLength(1);

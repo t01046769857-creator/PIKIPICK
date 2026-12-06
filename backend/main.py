@@ -4,6 +4,8 @@ import hashlib
 import hmac
 import logging
 import secrets
+import time
+from collections import defaultdict, deque
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -27,6 +29,7 @@ from .models import (Activity, ActivityVersion, EnrolledChild, HomeRecordAccessG
                      TeacherAccount, TeacherAuthSession, TeacherChildAssignment,
                      TeacherInstitutionMembership, utcnow)
 from .reward_service import mark_theme_discovered, reconcile_rewards, reward_snapshot
+from .creative_events import CREATIVE_EVENT_TYPES, EXPRESSION_ACTIVITY_SLUG, valid_creative_event
 from .schemas import EventCreate, InstitutionPlayLeaseCreate, RagPlayAnalysis, RagSearch, SessionCreate, TeacherLogin
 from .settings import ConfigurationError, Settings
 
@@ -39,6 +42,29 @@ def timestamp(value: datetime | None):
 
 def hash_token(token: str):
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+GUEST_COOKIE = "pikipick_guest"
+GUEST_TTL_SECONDS = 60 * 60 * 24 * 30
+
+
+def issue_guest_token(player_id: str, secret: str, expires_at: int) -> str:
+    payload = f"{player_id}.{expires_at}"
+    signature = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def verify_guest_token(token: str | None, secret: str, now: int | None = None) -> str | None:
+    try:
+        player_id, expiry_text, signature = (token or "").split(".")
+        expiry = int(expiry_text)
+        payload = f"{player_id}.{expiry}"
+        expected = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected) or expiry <= (now or int(datetime.now(timezone.utc).timestamp())):
+            return None
+        return str(UUID(player_id))
+    except (ValueError, TypeError):
+        return None
 
 
 def hash_password(password: str) -> str:
@@ -259,14 +285,14 @@ def require_legacy_institution_schema(db: Session):
         raise HTTPException(503, "Institution play is not enabled for this database")
 
 
-def teacher_dashboard_output(db: Session, player: Player, days: int):
+def teacher_dashboard_output(db: Session, player: Player, days: int, environment: str = 'INSTITUTION'):
     since = utcnow() - timedelta(days=days)
     # LMS deliberately sees only server-issued institution play, never HOME or
     # legacy anonymous sessions from a shared family device.
     sessions = db.scalars(select(PlaySession).join(
         PlaySessionContext, PlaySessionContext.session_id == PlaySession.id
     ).where(PlaySession.player_id == player.id, PlaySession.started_at >= since,
-            PlaySessionContext.environment == "INSTITUTION").order_by(PlaySession.started_at.desc())).all()
+            PlaySessionContext.environment == environment).order_by(PlaySession.started_at.desc())).all()
     session_ids = [session.id for session in sessions]
     events = [] if not session_ids else db.scalars(select(PlayEvent).where(
         PlayEvent.session_id.in_(session_ids), PlayEvent.event_type == "round_result"
@@ -352,6 +378,14 @@ def validate_event(payload: EventCreate, session: PlaySession, activity: Activit
     config = version_config(version)
     if payload.event_type not in config.get("event_types", [payload.event_type]):
         raise HTTPException(422, "Event type is not enabled for this activity version")
+    if payload.event_type in CREATIVE_EVENT_TYPES:
+        if activity.slug != EXPRESSION_ACTIVITY_SLUG or session.mode != "CREATE":
+            raise HTTPException(422, "Creative events require an expression activity session")
+        if not valid_creative_event(payload.event_type, payload.details):
+            raise HTTPException(422, "Creative event metadata is invalid")
+        if payload.success is not None or payload.round_index is not None:
+            raise HTTPException(422, "Creative events do not contain learning scores")
+        return
     content = get_content(activity.slug)
     if content and content.status == "PLAYABLE" and payload.event_type not in content.event_types:
         raise HTTPException(422, f"Unsupported {activity.slug} event type")
@@ -413,9 +447,10 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
     application.state.database = db_service
     application.state.books = books
     application.state.rag = rag
+    request_limits = defaultdict(deque)
     application.add_middleware(CORSMiddleware,
         allow_origins=list((db_service.settings or Settings()).cors_origins),
-        allow_credentials=False, allow_methods=["GET", "POST", "OPTIONS"],
+        allow_credentials=True, allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization"])
 
     @application.exception_handler(RequestValidationError)
@@ -448,6 +483,43 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
 
     @application.middleware("http")
     async def no_cache_and_body_limit(request: Request, call_next):
+        path = request.url.path
+        profile = (db_service.settings or Settings()).profile
+        origin = request.headers.get('origin')
+        if profile in {'production', 'test'} and (path == '/api/guest/session' or
+                (path == '/api/sessions' and request.method == 'POST' and request.cookies.get(GUEST_COOKIE))):
+            origins = (db_service.settings or Settings()).cors_origins
+            if origin:
+                trusted = origin in origins
+            else:
+                # Same-origin GET requests commonly omit Origin; browsers supply
+                # Fetch Metadata, which cross-site documents cannot override.
+                trusted = request.headers.get('sec-fetch-site') == 'same-origin'
+            if not trusted:
+                return JSONResponse(status_code=403, content={'detail': 'Origin not allowed'})
+        category, maximum = (None, 0)
+        if path == '/api/guest/session':
+            category, maximum = 'guest', 30
+        elif path.startswith('/api/sessions/') and path.endswith('/events') and request.method == 'POST':
+            category, maximum = 'event', 240
+        elif path in ('/api/rag/search', '/api/rag/analyze-play') and request.method == 'POST':
+            category, maximum = 'rag', 20
+        if category:
+            now = time.monotonic()
+            key = (request.client.host if request.client else 'unknown', category)
+            # Bound memory even when clients use many distinct addresses.
+            if len(request_limits) >= 10000 and key not in request_limits:
+                for old_key in list(request_limits):
+                    if not request_limits[old_key] or request_limits[old_key][-1] <= now - 60:
+                        del request_limits[old_key]
+            if len(request_limits) >= 10000 and key not in request_limits:
+                return JSONResponse(status_code=429, content={'detail': '요청이 많아요. 잠시 후 다시 시도해 주세요.'}, headers={'Retry-After': '60'})
+            bucket = request_limits[key]
+            while bucket and bucket[0] <= now - 60:
+                bucket.popleft()
+            if len(bucket) >= maximum:
+                return JSONResponse(status_code=429, content={'detail': '요청이 많아요. 잠시 후 다시 시도해 주세요.'}, headers={'Retry-After': '60'})
+            bucket.append(now)
         length = request.headers.get("content-length")
         if length and (not length.isdigit() or int(length) > 32768):
             return JSONResponse(status_code=413, content={"detail": "Request body exceeds 32 KiB"})
@@ -594,8 +666,47 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         return {"institution_play_token": raw_token, "expires_at": timestamp(expires_at),
                 "player_id": child.player_id, "environment": "INSTITUTION"}
 
+    @application.get("/api/guest/session")
+    def guest_session(request: Request, response: Response, db: Session = Depends(get_db)):
+        settings = db_service.settings or Settings()
+        if len(settings.guest_auth_secret) < 32:
+            raise HTTPException(503, "Guest play is unavailable")
+        player_id = verify_guest_token(request.cookies.get(GUEST_COOKIE), settings.guest_auth_secret)
+        if player_id is None:
+            player_id = str(UUID(bytes=secrets.token_bytes(16), version=4))
+            expires = int(datetime.now(timezone.utc).timestamp()) + GUEST_TTL_SECONDS
+            token = issue_guest_token(player_id, settings.guest_auth_secret, expires)
+            response.set_cookie(GUEST_COOKIE, token, max_age=GUEST_TTL_SECONDS, httponly=True,
+                secure=settings.profile in {"production", "test"},
+                samesite="none" if settings.profile in {"production", "test"} else "lax", path="/")
+        player = db.get(Player, player_id)
+        if player is None:
+            player = Player(id=player_id)
+            db.add(player)
+            db.commit()
+        return {"player_id": player.id, "environment": "HOME_GUEST"}
+
+    @application.get("/api/guest/dashboard")
+    def guest_dashboard(request: Request, days: int = Query(default=30, ge=1, le=365), db: Session = Depends(get_db)):
+        settings = db_service.settings or Settings()
+        player_id = verify_guest_token(request.cookies.get(GUEST_COOKIE), settings.guest_auth_secret)
+        if not player_id or len(settings.guest_auth_secret) < 32:
+            raise HTTPException(401, 'A valid guest session is required')
+        player = db.get(Player, player_id)
+        if player is None:
+            raise HTTPException(401, 'A valid guest session is required')
+        result = teacher_dashboard_output(db, player, days, environment='HOME')
+        return {**result, 'environment': 'HOME_GUEST'}
+
     @application.post("/api/sessions", status_code=201)
-    def create_session(payload: SessionCreate, response: Response, db: Session = Depends(get_db)):
+    def create_session(payload: SessionCreate, request: Request, response: Response, db: Session = Depends(get_db)):
+        if db_service.settings and db_service.settings.profile in {"production", "test"} and not payload.institution_play_token:
+            guest_id = verify_guest_token(request.cookies.get(GUEST_COOKIE), db_service.settings.guest_auth_secret)
+            if guest_id is None:
+                raise HTTPException(401, "A valid guest session is required")
+            if payload.player_id is not None and str(payload.player_id) != guest_id:
+                raise HTTPException(403, "Player identity does not match the guest session")
+            payload.player_id = UUID(guest_id)
         existing = db.scalar(select(PlaySession).where(PlaySession.client_session_id == str(payload.client_session_id)))
         if existing:
             if not payload.session_token or not hmac.compare_digest(existing.token_hash, hash_token(payload.session_token)):
@@ -670,10 +781,10 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
                 raise HTTPException(409, "Event id already has different data")
             # A retry is also a safe opportunity to reconcile a reward row if a
             # previous process completed the event before reward tables existed.
-            reconcile_rewards(db, session.player_id, session.id)
+            reward_delta = reconcile_rewards(db, session.player_id, session.id)
             db.commit()
             response.status_code = 200
-            return event_output(existing)
+            return {**event_output(existing), "reward_delta": reward_delta}
         if session.status != "active":
             raise HTTPException(409, "Session is already completed")
         values = payload.model_dump()
@@ -686,7 +797,7 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
             if context and context.environment == "INSTITUTION":
                 lease.status = "ended"
                 lease.ended_at = session.ended_at
-        reconcile_rewards(db, session.player_id, session.id)
+        reward_delta = reconcile_rewards(db, session.player_id, session.id)
         try:
             db.commit()
         except IntegrityError:
@@ -697,7 +808,7 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
                 response.status_code = 200
                 return event_output(existing)
             raise HTTPException(409, "Event id or sequence conflicts with an existing event") from None
-        return event_output(event)
+        return {**event_output(event), "reward_delta": reward_delta}
 
     @application.get("/api/sessions/{session_id}")
     def read_session(session_id: UUID, authorization: str | None = Header(default=None),

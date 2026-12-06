@@ -1,3 +1,4 @@
+import { apiBase } from '../apiBase';
 import type { GameState } from './reducer';
 import type { GameMode } from './types';
 import { clearInstitutionPlay, readInstitutionPlay, type InstitutionPlayHandoff } from './institutionPlay';
@@ -66,7 +67,7 @@ export class GameApiRecorder {
   status: 'idle' | 'pending' | 'synced' | 'offline' = 'idle';
 
   constructor(
-    private baseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, ''),
+    private baseUrl = apiBase,
     private storage: Storage | undefined = browserStorage(),
     private transport: Transport = (url, init) => fetch(url, init),
     private runtime: ContentRuntime = rockPaperScissorsRuntime,
@@ -141,11 +142,11 @@ export class GameApiRecorder {
 
   private async post(path: string, body: unknown, token?: string) {
     const response = await this.transport(this.baseUrl + path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body), signal: AbortSignal.timeout(4000),
     });
     if (!response.ok) throw new Error('Recording request was not accepted');
-    return response.json() as Promise<{ id: string; client_event_id?: string }>;
+    return response.json() as Promise<{ id: string; client_event_id?: string; reward_delta?: { awarded_badges?: string[]; unlocked_themes?: string[] } }>;
   }
 
   flush(force = false): Promise<void> {
@@ -161,17 +162,41 @@ export class GameApiRecorder {
 
   private async sendPending() {
     // 세션·이벤트 요청을 순서대로 처리한다. 고정 UUID로 응답 유실 뒤 재시도해도 안전하다.
+    const institution = readInstitutionPlay();
+    let guestPlayerId: string | undefined;
+    if (!institution) {
+      const guest = await this.transport(`${this.baseUrl}/api/guest/session`, { method: 'GET', credentials: 'include' });
+      if (!guest.ok) throw new Error('Guest session unavailable');
+      guestPlayerId = (await guest.json() as { player_id?: string }).player_id;
+      if (!guestPlayerId || !uuidPattern.test(guestPlayerId)) throw new Error('Invalid guest session');
+    }
     for (const job of [...this.queue]) {
+      job.request.player_id = institution?.playerId ?? guestPlayerId!;
       if (!job.serverId) {
         const session = await this.post('/api/sessions', job.request);
         if (!uuidPattern.test(session.id)) throw new Error('Invalid session response');
         job.serverId = session.id;
+        try { this.storage?.setItem('pikipick.learning.api.last-session.v1', JSON.stringify({ serverId: job.serverId, token: job.request.session_token })); } catch { /* The current game remains playable. */ }
         this.persist();
       }
       while (job.events.length) {
         const event = job.events[0];
         const stored = await this.post(`/api/sessions/${job.serverId}/events`, event, job.request.session_token);
         if (!uuidPattern.test(stored.id) || stored.client_event_id !== event.client_event_id) throw new Error('Invalid event acknowledgment');
+        const awarded = stored.reward_delta?.awarded_badges ?? [];
+        const unlocked = stored.reward_delta?.unlocked_themes ?? [];
+        if ((awarded.length || unlocked.length) && typeof window !== 'undefined') {
+          try {
+            const response = await this.transport(`${this.baseUrl}/api/sessions/${job.serverId}/rewards`, {
+              method: 'GET', credentials: 'include', headers: { Authorization: `Bearer ${job.request.session_token}` }, signal: AbortSignal.timeout(4000),
+            });
+            if (response.ok) {
+              const snapshot = await response.json();
+              window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
+              if (awarded.length) window.dispatchEvent(new CustomEvent('pikipick:badge-earned', { detail: { slugs: awarded, snapshot } }));
+            }
+          } catch { /* Award was saved; the snapshot can be retrieved later. */ }
+        }
         job.events.shift();
         this.persist();
       }

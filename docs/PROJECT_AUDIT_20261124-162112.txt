@@ -1,0 +1,103 @@
+﻿PIKIPICK PROJECT AUDIT
+Time: 2026-11-24 16:21:12 +09:00
+Project: C:\Users\mbc\Desktop\PIKIPICK
+
+=== GIT STATUS ===
+ M frontend/package-lock.json
+ M frontend/package.json
+ M frontend/src/components/LearningGames.tsx
+ M frontend/src/main.tsx
+?? PIKIPICK_project_audit.ps1
+?? backend/migrations/
+?? backend/reward_models.py
+?? frontend/artifacts/secret-land/path-continuity-review-v3/
+?? frontend/artifacts/secret-land/phaser-1024x768.png
+?? frontend/artifacts/secret-land/phaser-1440x900.png
+?? frontend/artifacts/secret-land/phaser-390x844.png
+?? frontend/artifacts/secret-land/phaser-full-themes-390x844.png
+?? frontend/artifacts/secret-land/phaser-full-themes-end-1440x900.png
+?? frontend/artifacts/secret-land/phaser-full-themes-start-1440x900.png
+?? frontend/artifacts/secret-land/phaser-full-themes-water-test-1440x900.png
+?? frontend/artifacts/secret-land/phaser-keydown-10s-check.png
+?? frontend/artifacts/secret-land/phaser-route-editor-1440x900.png
+?? frontend/artifacts/secret-land/phaser-route-normal-1440x900.png
+?? frontend/artifacts/secret-land/phaser-spaced-1024x768.png
+?? frontend/artifacts/secret-land/phaser-spaced-390x844.png
+?? frontend/artifacts/secret-land/phaser-spaced-bridge-1440x900.png
+?? frontend/artifacts/secret-land/phaser-spaced-cloud-garden-1440x900.png
+?? frontend/artifacts/secret-land/phaser-spaced-end-1440x900.png
+?? frontend/artifacts/secret-land/phaser-spaced-return-1440x900.png
+?? frontend/artifacts/secret-land/phaser-spaced-spring-1440x900.png
+?? frontend/artifacts/secret-land/phaser-spaced-starlight-palace-1440x900.png
+?? frontend/artifacts/secret-land/phaser-spaced-start-1440x900.png
+?? frontend/artifacts/secret-land/walk-delivery-review-20261124/
+?? frontend/artifacts/secret-land/world-continuity-review-v1/
+?? frontend/artifacts/secret-land/world-continuity-review-v2/
+?? frontend/artifacts/secret-land/world-expanded-1024x768.png
+?? frontend/artifacts/secret-land/world-expanded-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-390x844.png
+?? frontend/artifacts/secret-land/world-expanded-route-bridge-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-route-cloud-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-route-end-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-route-spring-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-route-sprout-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-route-start-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-theme-bridge-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-theme-cloud-garden-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-theme-spring-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-theme-sprout-1440x900.png
+?? frontend/artifacts/secret-land/world-expanded-theme-starlight-1440x900.png
+?? "frontend/docs/features/FEATURE-063_\353\271\204\353\260\200\353\202\230\353\235\274_Phaser_\354\203\210\354\213\271\354\226\270\353\215\225_\353\260\260\352\262\275\353\257\270\353\246\254\353\263\264\352\270\260.md"
+?? "frontend/docs/features/FEATURE-064_\353\271\204\353\260\200\353\202\230\353\235\274_Phaser_\353\247\210\353\262\225\354\203\230_\354\240\221\354\247\200\354\231\200_\354\235\264\353\217\231\352\262\275\353\241\234.md"
+?? "frontend/docs/features/FEATURE-065_\353\271\204\353\260\200\353\202\230\353\235\274_Phaser_\352\262\275\353\241\234\354\240\220_\353\224\224\353\262\204\352\267\270\355\216\270\354\247\221\352\270\260.md"
+?? "frontend/docs/features/FEATURE-066_\353\271\204\353\260\200\353\202\230\353\235\274_Phaser_5\352\260\234_\355\205\214\353\247\210_\354\227\260\354\206\215\355\203\220\355\227\230.md"
+?? "frontend/docs/features/FEATURE-067_\353\271\204\353\260\200\353\202\230\353\235\274_Phaser_\354\233\224\353\223\234_\354\213\234\352\260\201_\354\227\260\354\206\215\354\204\261.md"
+?? "frontend/docs/features/FEATURE-068_Phaser_\353\213\244\353\246\254_\353\254\274\352\270\270_\353\263\264\355\226\211\353\251\264_\354\227\260\352\262\260.md"
+?? "frontend/docs/features/FEATURE-069_Phaser_\355\203\220\355\227\230\352\270\270_\354\244\221\354\213\254\354\204\240_\353\260\217_\354\247\204\354\236\205\353\266\200.md"
+?? "frontend/docs/features/FEATURE-070_Phaser_\352\261\267\352\270\260ZIP\352\262\200\354\210\230_\353\260\260\354\247\200\355\225\264\352\270\210\354\264\210\354\225\210.md"
+?? frontend/src/assets/secret-land/phaser-world-v1/
+?? frontend/src/components/SecretLandPhaserScene.css
+?? frontend/src/components/SecretLandPhaserScene.tsx
+?? frontend/src/game/learning/learningApiRecorder.ts
+?? frontend/src/game/rewards/
+?? repair-backup/
+
+=== GIT CHANGES SUMMARY ===
+ frontend/package-lock.json                | 16 ++++++++++++++++
+ frontend/package.json                     |  5 +++--
+ frontend/src/components/LearningGames.tsx | 17 +++++++++++++++++
+ frontend/src/main.tsx                     |  4 +++-
+ 4 files changed, 39 insertions(+), 3 deletions(-)
+
+=== GIT BRANCH ===
+main
+
+=== IMPORTANT SOURCE FILES ===
+frontend/src/components/LearningGames.tsx : True
+frontend/src/game/learning/learningApiRecorder.ts : True
+frontend/src/game/apiRecorder.ts : True
+frontend/src/game/rewards/draftBadgeRules.ts : True
+frontend/src/game/rewards/readDraftEvidence.ts : True
+backend/main.py : True
+backend/models.py : True
+backend/reward_models.py : True
+backend/content_catalog.py : True
+backend/migrations/create_badge_unlock_tables.sql : True
+
+=== LEARNING RECORDER INTEGRATION ===
+2: import { learningRecordingService } from '../game/learning/learningApiRecorder';
+129: learningRecordingService.close(gameId);
+146: learningRecordingService.record(gameId, {
+
+=== BACKEND SYNTAX CHECK ===
+BACKEND_SYNTAX_OK: 21 files
+
+=== FASTAPI CONNECTION ===
+OPENAPI_HTTP_STATUS: 200
+
+=== FRONTEND BUILD ===
+ERROR: [33m[plugin builtin:vite-reporter] 
+
+=== REPORT FILE ===
+C:\Users\mbc\Desktop\PIKIPICK\docs\DEVELOPMENT_STATUS.md
+Audit log: C:\Users\mbc\Desktop\PIKIPICK\docs\PROJECT_AUDIT_20261124-162112.txt

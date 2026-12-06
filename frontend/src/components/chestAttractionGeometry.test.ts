@@ -42,6 +42,29 @@ describe('ChestAttractionLab geometry', () => {
     expect(tablet.y + (bounds.y + bounds.height) * tablet.scale).toBeCloseTo(104, 5);
   });
 
+  it('keeps the inline chest alpha bounds inside the render canvas with a bottom safety inset', () => {
+    const fit = getChestClosedAlphaTransform(160, 125, 127, 10.3);
+    const bounds = CHEST_LAYOUT.closedAlphaBounds;
+    const left = fit.x + bounds.x * fit.scale;
+    const right = fit.x + (bounds.x + bounds.width) * fit.scale;
+    const top = fit.y + bounds.y * fit.scale;
+    const bottom = fit.y + (bounds.y + bounds.height) * fit.scale;
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(right - left).toBeCloseTo(127, 5);
+    expect((left + right) / 2).toBeCloseTo(80, 5);
+    expect(bottom).toBeCloseTo(114.7, 5);
+  });
+
+  it('includes the actual body and lid offsets when fitting the closed chest', () => {
+    const fit = getChestClosedAlphaTransform(160, 125, 127, 10.3);
+    // Alpha-128 source bounds: body bottom 1036, lid top 185, both at y+260.
+    const bodyBottom = fit.y + (1036 + CHEST_LAYOUT.bodyOffset.y) * fit.scale;
+    const lidTop = fit.y + (185 + CHEST_LAYOUT.hingeWorld.y - CHEST_LAYOUT.closedLidPivot.y) * fit.scale;
+    expect(bodyBottom).toBeCloseTo(114.7, 5);
+    expect(lidTop).toBeGreaterThanOrEqual(0);
+    expect(bodyBottom).toBeLessThan(125);
+  });
+
   it('uses pose-specific draw order so the closed lid seals the open body artwork', () => {
     const closed = getChestDrawOrder('closed');
     const opening = getChestDrawOrder('opening');

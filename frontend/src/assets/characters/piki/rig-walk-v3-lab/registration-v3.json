@@ -1,0 +1,503 @@
+{
+  "status": "V3_OFFLINE_RIG_PROTOTYPE_NOT_RUNTIME_APPROVED",
+  "artboard": [
+    1536,
+    1536
+  ],
+  "baselineY": 1450,
+  "layers": {
+    "far-thigh": {
+      "file": "layers/10-far-thigh.png",
+      "drawOrder": 10,
+      "parent": "body",
+      "pivot": [
+        892.81,
+        1193.2
+      ],
+      "end": [
+        897.66,
+        1261.13
+      ],
+      "alphaBounds": [
+        839,
+        1165,
+        953,
+        1290
+      ],
+      "source": "V3: reconstructed smooth joint overlap using sampled original skin color strip; not a separately painted original",
+      "alphaBounds128": [
+        839,
+        1166,
+        952,
+        1290
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        88.95,
+        6.47
+      ]
+    },
+    "far-shin": {
+      "file": "layers/11-far-shin.png",
+      "drawOrder": 11,
+      "parent": "far-thigh",
+      "pivot": [
+        897.66,
+        1261.13
+      ],
+      "end": [
+        902.52,
+        1316.12
+      ],
+      "alphaBounds": [
+        844,
+        1233,
+        958,
+        1345
+      ],
+      "source": "V3: reconstructed smooth joint overlap using sampled original skin color strip; not a separately painted original",
+      "alphaBounds128": [
+        844,
+        1234,
+        957,
+        1345
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        4.85,
+        67.93
+      ]
+    },
+    "far-boot": {
+      "file": "layers/12-far-boot.png",
+      "drawOrder": 12,
+      "parent": "far-shin",
+      "pivot": [
+        902.52,
+        1316.12
+      ],
+      "end": [
+        928.39,
+        1451.98
+      ],
+      "alphaBounds": [
+        836,
+        1313,
+        1017,
+        1451
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        838,
+        1313,
+        1017,
+        1449
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        4.86,
+        54.99
+      ],
+      "solePixelMeasurement": {
+        "bottomY": 1448,
+        "bottomFourRowsXRange": [
+          855,
+          1002
+        ],
+        "contactCandidate": [
+          928.5,
+          1448
+        ],
+        "note": "visible boot pixel measurement; not a dynamic support-foot or IK target"
+      }
+    },
+    "far-upper-arm": {
+      "file": "layers/15-far-upper-arm.png",
+      "drawOrder": 15,
+      "parent": "body",
+      "pivot": [
+        1007.65,
+        944.12
+      ],
+      "end": [
+        1018.97,
+        1037.93
+      ],
+      "alphaBounds": [
+        944,
+        911,
+        1059,
+        1106
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        945,
+        912,
+        1058,
+        1105
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        203.79,
+        -242.61
+      ]
+    },
+    "far-forearm-paw": {
+      "file": "layers/16-far-forearm-paw.png",
+      "drawOrder": 16,
+      "parent": "far-upper-arm",
+      "pivot": [
+        1018.97,
+        1037.93
+      ],
+      "end": [
+        1022.2,
+        1138.21
+      ],
+      "alphaBounds": [
+        960,
+        1017,
+        1076,
+        1182
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        961,
+        1018,
+        1076,
+        1182
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        11.32,
+        93.81
+      ]
+    },
+    "near-thigh": {
+      "file": "layers/20-near-thigh.png",
+      "drawOrder": 20,
+      "parent": "body",
+      "pivot": [
+        763.42,
+        1193.2
+      ],
+      "end": [
+        763.42,
+        1262.75
+      ],
+      "alphaBounds": [
+        680,
+        1150,
+        847,
+        1307
+      ],
+      "source": "V3: reconstructed smooth joint overlap using sampled original skin color strip; not a separately painted original",
+      "alphaBounds128": [
+        681,
+        1151,
+        847,
+        1306
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        -40.44,
+        6.47
+      ]
+    },
+    "near-shin": {
+      "file": "layers/21-near-shin.png",
+      "drawOrder": 21,
+      "parent": "near-thigh",
+      "pivot": [
+        763.42,
+        1262.75
+      ],
+      "end": [
+        763.42,
+        1319.36
+      ],
+      "alphaBounds": [
+        680,
+        1220,
+        847,
+        1363
+      ],
+      "source": "V3: reconstructed smooth joint overlap using sampled original skin color strip; not a separately painted original",
+      "alphaBounds128": [
+        681,
+        1220,
+        847,
+        1363
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        0.0,
+        69.55
+      ]
+    },
+    "near-boot": {
+      "file": "layers/22-near-boot.png",
+      "drawOrder": 22,
+      "parent": "near-shin",
+      "pivot": [
+        763.42,
+        1319.36
+      ],
+      "end": [
+        777.98,
+        1451.98
+      ],
+      "alphaBounds": [
+        660,
+        1309,
+        902,
+        1452
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        661,
+        1310,
+        899,
+        1450
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        0.0,
+        56.61
+      ],
+      "solePixelMeasurement": {
+        "bottomY": 1449,
+        "bottomFourRowsXRange": [
+          684,
+          880
+        ],
+        "contactCandidate": [
+          782.0,
+          1449
+        ],
+        "note": "visible boot pixel measurement; not a dynamic support-foot or IK target"
+      }
+    },
+    "body": {
+      "file": "layers/30-body.png",
+      "drawOrder": 30,
+      "parent": null,
+      "pivot": [
+        803.86,
+        1186.73
+      ],
+      "end": null,
+      "alphaBounds": [
+        422,
+        790,
+        1095,
+        1257
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        423,
+        791,
+        1094,
+        1255
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        803.86,
+        1186.73
+      ]
+    },
+    "near-upper-arm": {
+      "file": "layers/40-near-upper-arm.png",
+      "drawOrder": 40,
+      "parent": "body",
+      "pivot": [
+        771.51,
+        924.71
+      ],
+      "end": [
+        773.13,
+        1076.75
+      ],
+      "alphaBounds": [
+        689,
+        903,
+        866,
+        1106
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        689,
+        903,
+        866,
+        1105
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        -32.35,
+        -262.02
+      ]
+    },
+    "near-forearm-paw": {
+      "file": "layers/41-near-forearm-paw.png",
+      "drawOrder": 41,
+      "parent": "near-upper-arm",
+      "pivot": [
+        773.13,
+        1076.75
+      ],
+      "end": [
+        773.13,
+        1157.62
+      ],
+      "alphaBounds": [
+        693,
+        1001,
+        852,
+        1185
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        694,
+        1002,
+        852,
+        1184
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        1.62,
+        152.04
+      ]
+    },
+    "head-hat": {
+      "file": "layers/50-head-hat.png",
+      "drawOrder": 50,
+      "parent": "body",
+      "pivot": [
+        811.94,
+        838.99
+      ],
+      "end": null,
+      "alphaBounds": [
+        320,
+        63,
+        1216,
+        863
+      ],
+      "source": "registered master visible cutout plus hidden extension as applicable",
+      "alphaBounds128": [
+        321,
+        64,
+        1215,
+        863
+      ],
+      "artboardSize": [
+        1536,
+        1536
+      ],
+      "pivotRelativeToParentPivot": [
+        8.08,
+        -347.74
+      ]
+    }
+  },
+  "poseTests": [
+    {
+      "near-thigh": -23,
+      "near-shin": 8,
+      "near-boot": 15,
+      "far-thigh": 22,
+      "far-shin": -10,
+      "far-boot": -12,
+      "near-upper-arm": 15,
+      "near-forearm-paw": -5,
+      "far-upper-arm": -15
+    },
+    {
+      "near-thigh": 22,
+      "near-shin": -10,
+      "near-boot": -12,
+      "far-thigh": -23,
+      "far-shin": 8,
+      "far-boot": 15,
+      "near-upper-arm": -15,
+      "near-forearm-paw": 5,
+      "far-upper-arm": 15
+    }
+  ],
+  "notes": [
+    "12-layer simplified walking rig retained; not full original 18-part request.",
+    "Thigh/shin overlap rebuilt using sampled reference skin strip; hidden anatomy remains reconstructed.",
+    "Pivots are calibrated draft geometry, not anatomical measurements.",
+    "Analytical two-link IK evaluated on synthetic ground, not actual Phaser terrain."
+  ],
+  "master-registeredBounds128": [
+    321,
+    64,
+    1215,
+    1450
+  ],
+  "neutral-compositeBounds128": [
+    321,
+    64,
+    1215,
+    1450
+  ],
+  "walkPreview": {
+    "stridePerCycleBoardPx": 250.0,
+    "stanceFraction": 0.6,
+    "swingLiftBoardPx": 38.0,
+    "cycleSeconds": 1.0,
+    "frameCount": 24,
+    "metrics": {
+      "flat": {
+        "maxTargetErrorPx": 0.0,
+        "maxRootShiftPx": 34.69708690330124,
+        "minSupportCount": 1
+      },
+      "uphill": {
+        "maxTargetErrorPx": 0.0,
+        "maxRootShiftPx": 73.48114910229395,
+        "minSupportCount": 1
+      },
+      "downhill": {
+        "maxTargetErrorPx": 0.0,
+        "maxRootShiftPx": 101.28432286125494,
+        "minSupportCount": 1
+      }
+    },
+    "coordinateConvention": "board y down; previews root-relative; uphill negative slope"
+  }
+}

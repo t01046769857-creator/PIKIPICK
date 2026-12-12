@@ -105,6 +105,58 @@ test('가위바위보: 선택, 결과, 이벤트 및 종료', async ({ page }) =
   await expect(own).toBeVisible();
 });
 
+test('server rewards restore the badge book and secret land without replaying unlocks', async ({ page }) => {
+  await page.goto('/play/games');
+  const rewardState = await page.evaluate(async () => {
+    const guest = await (await fetch('/__isolated_api/api/guest/session', { credentials: 'include' })).json();
+    const token = (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '');
+    const session = await (await fetch('/__isolated_api/api/sessions', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activity_slug: 'finger-count', activity_version: '1.0.0',
+        client_session_id: crypto.randomUUID(), player_id: guest.player_id, session_token: token, mode: 'COUNT' }),
+    })).json();
+    for (let index = 0; index < 6; index += 1) {
+      const answer = (index * 3 + 1) % 11;
+      await fetch(`/__isolated_api/api/sessions/${session.id}/events`, {
+        method: 'POST', credentials: 'include', headers: {
+          'Content-Type': 'application/json', Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ client_event_id: crypto.randomUUID(), sequence: index + 1,
+          round_index: index + 1, event_type: 'round_result', success: true,
+          occurred_at: new Date().toISOString(), details: {
+            problem_id: `count-1-${index}`, level: 1, rule_id: 'count-0-10',
+            used_hint: false, touch_events: 0, selected_answer: answer, attempt_index: 1,
+          } }),
+      });
+    }
+    localStorage.setItem('pikipick.learning.api.last-session.v1', JSON.stringify({ serverId: session.id, token }));
+    const rewards = await (await fetch(`/__isolated_api/api/sessions/${session.id}/rewards`, {
+      credentials: 'include', headers: { Authorization: `Bearer ${token}` },
+    })).json();
+    return { sessionId: session.id, earnedBadgeCount: rewards.earned_badge_count,
+      firstTheme: rewards.themes.find(theme => theme.theme_slug === 'sprout-hill') };
+  });
+  expect(rewardState.earnedBadgeCount).toBeGreaterThanOrEqual(4);
+  expect(rewardState.firstTheme.unlocked).toBe(true);
+
+  await page.goto('/play/world');
+  await expect(page.locator('.secret-land-phaser__canvas canvas')).toBeVisible({ timeout: 20000 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('.lxp-secret__unlock-celebration')).toHaveCount(0);
+  await expect(page.locator('.lxp-secret__unlock-goal')).toBeVisible();
+
+  await page.locator('.lxp-secret__badge-book').click();
+  await expect(page.locator('.lxp-secret__collection--badge-page')).toBeVisible();
+  const pageIndicator = page.locator('.lxp-secret__pagination span');
+  let badgeCardCount = 0;
+  for (let pageNumber = 1; pageNumber <= 12; pageNumber += 1) {
+    await expect(pageIndicator).toContainText(`${pageNumber} / 12`);
+    badgeCardCount += await page.locator('.lxp-secret__badge-card:not(.lxp-secret__badge-card--placeholder)').count();
+    if (pageNumber < 12) await page.locator('.lxp-secret__pagination button').last().click();
+  }
+  expect(badgeCardCount).toBe(70);
+});
+
 for (const [id, title, slug] of [
   ['MUK_JJI_PPA', '묵찌빠', 'muk-jji-ppa'], ['FINGER_COUNT', '수 세기 놀이', 'finger-count'],
   ['NUMBER', '숫자 놀이', 'number-play'], ['PATTERN', '패턴·순서 놀이', 'pattern-order'],

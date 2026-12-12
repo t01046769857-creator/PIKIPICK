@@ -2,6 +2,7 @@
 import { apiBase } from '../../apiBase';
 import type { LearningGameId } from './types';
 import { readInstitutionPlay } from '../institutionPlay';
+import { publishAwardedBadges } from '../rewards/rewardEventBuffer';
 
 const API_BASE = apiBase;
 
@@ -726,6 +727,7 @@ class LearningRecordingService {
           if (snapshot) {
             window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
             if (awarded.length > 0) {
+              publishAwardedBadges(awarded);
               window.dispatchEvent(new CustomEvent('pikipick:badge-earned', {
                 detail: { slugs: awarded, snapshot },
               }));

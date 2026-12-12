@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import closedMaster from '../assets/treasure/chest-attraction-v1/chest-master-closed.png';
 import { badgeArtworkByRuleSlug } from '../game/rewards/badgeImageCatalog';
+import { takePendingAwardedBadges } from '../game/rewards/rewardEventBuffer';
 import type { ChestAttractionPixi } from './chestAttractionPixi';
 import './TreasureAttraction.css';
 
@@ -18,6 +19,13 @@ export function TreasureAttraction() {
     const queue: string[] = [];
     const seen = new Set<string>();
     let playing = false;
+    const enqueue = (values: unknown[]) => {
+      for (const value of values) {
+        if (typeof value !== 'string' || !badgeArtworkByRuleSlug.has(value) || seen.has(value)) continue;
+        seen.add(value);
+        queue.push(value);
+      }
+    };
     const playNext = () => {
       if (disposed || !scene || playing || queue.length === 0) return;
       const slug = queue.shift()!;
@@ -36,15 +44,12 @@ export function TreasureAttraction() {
     };
     const onBadgeEarned = (event: Event) => {
       const detail = (event as CustomEvent<{ slugs?: unknown }>).detail;
-      if (!Array.isArray(detail?.slugs)) return;
-      for (const value of detail.slugs) {
-        if (typeof value !== 'string' || !badgeArtworkByRuleSlug.has(value) || seen.has(value)) continue;
-        seen.add(value);
-        queue.push(value);
-      }
+      const pending = takePendingAwardedBadges();
+      enqueue(pending.length ? pending : (Array.isArray(detail?.slugs) ? detail.slugs : []));
       playNext();
     };
     window.addEventListener('pikipick:badge-earned', onBadgeEarned);
+    enqueue(takePendingAwardedBadges());
     void import('./chestAttractionPixi').then(({ ChestAttractionPixi }) => ChestAttractionPixi.create(element, {
       fitMode: 'closed-alpha',
       closedAlphaWidth: 127,

@@ -206,7 +206,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   const isImaginationMenu = state.phase === 'IMAGINATION_EXPRESSION' && imaginationMenuActive;
 
   return <main className={`app-shell app-shell--game-flow ${gameScreen ? 'app-shell--game' : ''} ${state.phase === 'SECRET_LAND' ? 'app-shell--secret-land' : ''} ${isImaginationMenu ? 'app-shell--imagination' : ''}`}>
-    {(gameScreen || state.phase === 'LEARNING_PLAY' || state.phase === 'IMAGINATION_EXPRESSION') && <GameBadgeNotice />}
+    <GameBadgeNotice />
     <header className={`topbar ${state.phase === 'BADGE_COLLECTION' ? 'topbar--badge-collection' : ''}`}>
       <div className="app-brand"><BrandLogo />{state.phase === 'SECRET_LAND' ? <div className="secret-land-header-title"><h1>피키픽 비밀나라</h1><p>다섯 테마 탐험길</p></div> : isImaginationMenu ? <div className="imagination-header-title"><h1>상상표현놀이</h1><p>고르고, 만들고, 마음껏 표현해요</p></div> : <h1>{state.phase === 'BADGE_COLLECTION' ? '피키픽 비밀나라' : state.phase === 'IMAGINATION_EXPRESSION' ? '상상표현놀이' : state.phase === 'ACTIVITY_SELECT' ? '피키픽 놀이마을' : state.phase === 'LEARNING_PLAY' ? '함께 배우는 놀이' : '피키와 가위바위보'}</h1>}</div>
       <div className="game-header-tools">

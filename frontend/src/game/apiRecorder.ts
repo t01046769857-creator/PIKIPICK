@@ -3,6 +3,7 @@ import type { GameState } from './reducer';
 import type { GameMode } from './types';
 import { clearInstitutionPlay, readInstitutionPlay, type InstitutionPlayHandoff } from './institutionPlay';
 import { rockPaperScissorsRuntime, type ContentRuntime } from './contentRuntime';
+import { publishAwardedBadges } from './rewards/rewardEventBuffer';
 
 export const outboxKey = 'pikipick.api.outbox.v1';
 const playerKey = 'pikipick.api.player.v1';
@@ -193,7 +194,10 @@ export class GameApiRecorder {
             if (response.ok) {
               const snapshot = await response.json();
               window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
-              if (awarded.length) window.dispatchEvent(new CustomEvent('pikipick:badge-earned', { detail: { slugs: awarded, snapshot } }));
+              if (awarded.length) {
+                publishAwardedBadges(awarded);
+                window.dispatchEvent(new CustomEvent('pikipick:badge-earned', { detail: { slugs: awarded, snapshot } }));
+              }
             }
           } catch { /* Award was saved; the snapshot can be retrieved later. */ }
         }

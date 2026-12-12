@@ -69,14 +69,18 @@ class LearningRoundValidationTests(unittest.TestCase):
                             details,
                         )
 
-                        wrong = next(
-                            (
-                                value
-                                for value in options
-                                if value != answer
-                            ),
-                            None,
-                        )
+                        if isinstance(answer, list):
+                            wrong_value = next(value for value in options if value not in answer)
+                            wrong = [wrong_value, answer[1]]
+                        else:
+                            wrong = next(
+                                (
+                                    value
+                                    for value in options
+                                    if value != answer
+                                ),
+                                None,
+                            )
 
                         if wrong is not None:
                             details["selected_answer"] = wrong
@@ -173,6 +177,24 @@ class LearningRoundValidationTests(unittest.TestCase):
                     details,
                 )
 
+    def test_boundary_ranges_and_pattern_memory_contract(self):
+        for level, low, high in ((1, 0, 10), (2, 11, 20), (3, 21, 30), (4, 31, 50)):
+            for index in (0, 1, 7, 99):
+                answer, options = expected_answer("finger-count", level, index)
+                self.assertGreaterEqual(answer, low)
+                self.assertLessEqual(answer, high)
+                self.assertEqual(len(options), 4)
+                self.assertIn(answer, options)
+
+        for index in range(30):
+            answer, _ = expected_answer("number-play", 5, index)
+            self.assertGreaterEqual(answer, 0)
+
+        answer, options = expected_answer("pattern-order", 5, 0)
+        self.assertEqual(answer, ["●", "■"])
+        self.assertEqual(len(options), 3)
+        details = self.make_details("pattern-order", 5, 0, answer)
+        validate_learning_round("pattern-order", "PATTERN", "round_result", 1, True, details)
 
 if __name__ == "__main__":
     unittest.main()

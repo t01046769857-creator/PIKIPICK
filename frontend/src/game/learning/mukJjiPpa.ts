@@ -21,6 +21,11 @@ export const mukLevels: readonly LearningLevelConfig[] = [
 const gestures: readonly Gesture[] = ['ROCK', 'SCISSORS', 'PAPER'];
 const beats: Record<Gesture, Gesture> = { ROCK: 'SCISSORS', SCISSORS: 'PAPER', PAPER: 'ROCK' };
 
+/** 주어진 손을 이기는 손을 반환한다. */
+export function winningGestureAgainst(opponent: Gesture): Gesture {
+  return gestures.find(gesture => beats[gesture] === opponent) ?? 'PAPER';
+}
+
 export function createMukProblem(level: number, index: number): MukProblem {
   const opponent = gestures[index % gestures.length];
   const phase: MukPhase = level === 1 ? 'RPS' : level === 2 ? 'ATTACK' : level === 3 ? 'MATCH' : 'DUEL';
@@ -28,8 +33,12 @@ export function createMukProblem(level: number, index: number): MukProblem {
 }
 
 export function correctMukChoice(problem: MukProblem): Gesture {
-  if (problem.phase === 'MATCH' || problem.phase === 'DUEL') return problem.opponent;
-  return beats[problem.opponent];
+  if (problem.phase === 'MATCH' || problem.phase === 'DUEL') {
+    // 내가 공격권을 가지면 같은 손으로 승리하고, 피키가 공격권을 가지면
+    // 피키의 손을 이겨 공격권을 가져오는 선택을 연습한다.
+    return problem.attacker === 'CHILD' ? problem.opponent : winningGestureAgainst(problem.opponent);
+  }
+  return winningGestureAgainst(problem.opponent);
 }
 
 export function judgeMukProblem(problem: MukProblem, choice: Gesture): boolean {

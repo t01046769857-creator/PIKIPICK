@@ -79,19 +79,36 @@ BEATS = {
 }
 
 SYMBOLS = ("●", "■", "▲", "★")
+PATTERN_SHAPES = ("●", "■", "▲")
 
 PROBLEM_ID = re.compile(
     r"^(muk|count|number|pattern)-([1-5])-(0|[1-9][0-9]{0,5})$"
 )
 
 
-def number_options(answer: int) -> set[int]:
-    return {
-        answer,
-        max(0, answer - 1),
-        answer + 1,
-        answer + 2,
-    }
+def number_options(answer: int, index: int = 0) -> set[int]:
+    alternatives = [
+        max(0, answer - 1), answer + 1, answer + 2,
+        max(0, answer - 2), answer + 3,
+    ]
+    values: list[int] = []
+    for value in [answer, *alternatives, *range(0, 10)]:
+        if value not in values:
+            values.append(value)
+        if len(values) == 4:
+            break
+    return set(values)
+
+
+def ranged_options(answer: int, low: int, high: int, index: int) -> set[int]:
+    alternatives = [value for value in range(low, high + 1) if value != answer]
+    offset = abs(index) % len(alternatives)
+    chosen = [alternatives[(offset + step) % len(alternatives)] for step in range(3)]
+    return {answer, *chosen}
+
+
+def winning_gesture_against(opponent: str) -> str:
+    return next(gesture for gesture, defeated in BEATS.items() if defeated == opponent)
 
 
 def expected_answer(
@@ -110,14 +127,12 @@ def expected_answer(
     if slug == "muk-jji-ppa":
         opponent = GESTURES[index % 3]
 
-        if level in (3, 4):
+        if level in (3, 4) and index % 2 == 0:
             answer = opponent
+        elif level in (3, 4):
+            answer = winning_gesture_against(opponent)
         else:
-            answer = next(
-                gesture
-                for gesture, defeated in BEATS.items()
-                if defeated == opponent
-            )
+            answer = winning_gesture_against(opponent)
 
         return answer, set(GESTURES)
 
@@ -138,14 +153,7 @@ def expected_answer(
             (index * 3 + level) % (high - low + 1)
         )
 
-        options = {
-            answer,
-            max(low, answer - 1),
-            min(high, answer + 1),
-            min(high, answer + 2),
-        }
-
-        return answer, options
+        return answer, ranged_options(answer, low, high, index)
 
     # --------------------------------------------------------
     # 숫자 놀이
@@ -159,7 +167,8 @@ def expected_answer(
         # 2단계: 큰 수 찾기
         elif level == 2:
             left = 3 + ((index * 3) % 8)
-            right = 2 + ((index * 5) % 9)
+            proposed_right = 2 + ((index * 5) % 9)
+            right = 9 if proposed_right == left == 10 else proposed_right + 1 if proposed_right == left else proposed_right
 
             answer = max(left, right)
 
@@ -184,41 +193,35 @@ def expected_answer(
         # 5단계: 덧셈과 뺄셈
         else:
             left = 2 + (index % 7)
-            right = 1 + ((index * 2) % 5)
+            right = 1 + ((index * 2) % min(5, left)) if index % 2 == 0 else 1 + ((index * 2) % 5)
 
             if index % 2 == 0:
                 answer = left - right
             else:
                 answer = left + right
 
-        return answer, number_options(answer)
+        return answer, number_options(answer, index)
 
     # --------------------------------------------------------
     # 패턴·순서 놀이
     # --------------------------------------------------------
     if slug == "pattern-order":
-        first = SYMBOLS[index % 3]
-        second = SYMBOLS[(index + 1) % 3]
-        third = SYMBOLS[(index + 2) % 3]
+        first = PATTERN_SHAPES[index % 3]
+        second = PATTERN_SHAPES[(index + 1) % 3]
+        third = PATTERN_SHAPES[(index + 2) % 3]
 
-        answers = {
-            1: first,
-            2: second,
-            3: second,
-            4: third,
-            5: second,
-        }
-
-        answer = answers[level]
-
-        options = {
-            answer,
-            first,
-            second,
-            third,
-        }
-
-        return answer, options
+        if level == 1:
+            return first, {first, second, third}
+        if level == 2:
+            return first, {first, second, third}
+        if level == 3:
+            variant = index % 3
+            answer = first if variant == 0 else second if variant == 1 else third
+            return answer, {first, second, third}
+        if level == 4:
+            answer = f"leaf|{third}"
+            return answer, {f"coral|{first}", f"sky|{second}", answer}
+        return [first, second], {first, second, third}
 
     raise LearningValidationError(
         "Unknown learning activity"
@@ -304,6 +307,12 @@ def validate_learning_round(
             "Problem rule id is inconsistent"
         )
 
+    attempt_index = details.get("attempt_index")
+    if attempt_index is not None and (type(attempt_index) is not int or attempt_index < 1):
+        raise LearningValidationError(
+            "Attempt index is invalid"
+        )
+
     if type(details.get("used_hint")) is not bool:
         raise LearningValidationError(
             "Hint flag must be boolean"
@@ -326,6 +335,11 @@ def validate_learning_round(
             raise LearningValidationError(
                 "Selected answer must be a number"
             )
+    elif slug == "pattern-order" and level == 5:
+        if not isinstance(selected, list) or not selected or not all(isinstance(value, str) for value in selected):
+            raise LearningValidationError(
+                "Selected pattern answers must be a list"
+            )
     else:
         if not isinstance(selected, str):
             raise LearningValidationError(
@@ -338,7 +352,12 @@ def validate_learning_round(
         index,
     )
 
-    if selected not in options:
+    if isinstance(selected, list):
+        if any(value not in options for value in selected):
+            raise LearningValidationError(
+                "Selected answer was not offered for this problem"
+            )
+    elif selected not in options:
         raise LearningValidationError(
             "Selected answer was not offered for this problem"
         )

@@ -29,8 +29,48 @@ class SerializeSQLiteRequests:
             await self.app(scope, receive, send)
 
 
+REVIEW_TEACHER_EMAIL = "teacher.fixture@example.invalid"
+REVIEW_TEACHER_PASSWORD = "safe-test-password"
+REVIEW_PROFILES = (
+    {"key": "fresh", "label": "처음부터 시작", "description": "놀이 기록과 보상이 없는 신규 검수 아동.",
+     "player_id": "20000000-0000-4000-8000-000000000001"},
+    {"key": "unlocked", "label": "전체 테마 해금", "description": "실제 보상 엔진에 합성 이벤트를 통과시킨 검수 아동. 실제 아동 기록이 아닙니다.",
+     "player_id": "20000000-0000-4000-8000-000000000002"},
+)
+
+
+def _seed_review_relationships(database):
+    """Create disposable assigned-child fixtures; all play and reads still use normal APIs."""
+    from backend.main import hash_password
+    from backend.models import (EnrolledChild, Institution, Player, TeacherAccount, TeacherChildAssignment,
+                                TeacherInstitutionMembership, utcnow)
+
+    now = utcnow()
+    with database.session_factory() as db:
+        teacher = TeacherAccount(email=REVIEW_TEACHER_EMAIL,
+                                 password_hash=hash_password(REVIEW_TEACHER_PASSWORD))
+        institution = Institution(name="PIKIPICK isolated review institution")
+        db.add_all([teacher, institution])
+        db.flush()
+        db.add(TeacherInstitutionMembership(
+            teacher_id=teacher.id, institution_id=institution.id))
+        for index, profile in enumerate(REVIEW_PROFILES):
+            player = Player(id=profile["player_id"], age_band=5)
+            db.add(player)
+            db.flush()
+            db.add_all([
+                EnrolledChild(institution_id=institution.id, player_id=player.id),
+                TeacherChildAssignment(
+                    teacher_id=teacher.id, player_id=player.id,
+                    created_at=now + timedelta(seconds=index)),
+            ])
+        db.commit()
+
+
 def build_app(reward_scenario=False, production_profile=False, teacher_scenario=False,
-              external_books=False, local_rag=False):
+              external_books=False, local_rag=False, review_scenario=False):
+    if review_scenario and teacher_scenario:
+        raise RuntimeError("Review mode uses startup assignments, not the teacher fixture endpoint")
     requested = os.environ.get("PIKIPICK_TEST_DATABASE_URL", "sqlite://")
     if requested != "sqlite://":
         raise RuntimeError("Unexpected test database target; only sqlite:// is allowed")
@@ -46,6 +86,7 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
     from backend.reward_catalog_preflight import read_frontend_catalog
     from backend.reward_rules import active_badge_rules
     from backend.main import create_app
+    from fastapi import Request
 
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     @event.listens_for(engine, "connect")
@@ -76,6 +117,8 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
     )
     database = Database(settings=runtime_settings, engine=engine)
     app = create_app(database)
+    if review_scenario:
+        _seed_review_relationships(database)
 
     @app.get('/__isolated_identity')
     def isolated_identity():
@@ -84,8 +127,42 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
         return {'mode': 'isolated-memory-v1', 'database': 'sqlite-memory',
                 'reward_scenario': reward_scenario,
                 'teacher_scenario': teacher_scenario, 'external_books': external_books,
-                'local_rag': local_rag,
+                'local_rag': local_rag, 'review_scenario': review_scenario,
                 'profile': 'production' if production_profile else 'development'}
+
+    @app.get('/api/__isolated/review/profiles')
+    def isolated_review_profiles(request: Request):
+        if not review_scenario:
+            from fastapi import HTTPException
+            raise HTTPException(404, 'review profiles disabled')
+        from sqlalchemy import func, select
+        from backend.main import authorize_child_access, authorize_institution_child, authorize_teacher
+        from backend.models import Player
+        from backend.reward_models import PlayerBadge, PlayerThemeUnlock, ThemeUnlockRule
+        authorization = request.headers.get("authorization")
+        with database.session_factory() as db:
+            teacher = authorize_teacher(db, authorization)
+            profiles = []
+            for profile in REVIEW_PROFILES:
+                player_id = profile["player_id"]
+                authorize_child_access(db, teacher, player_id)
+                authorize_institution_child(db, teacher, player_id)
+                player = db.get(Player, player_id)
+                badge_count = db.scalar(select(func.count()).select_from(PlayerBadge).where(
+                    PlayerBadge.player_id == player_id)) or 0
+                unlocked_themes = db.scalars(select(ThemeUnlockRule.theme_slug).join(
+                    PlayerThemeUnlock,
+                    PlayerThemeUnlock.theme_rule_id == ThemeUnlockRule.id,
+                ).where(PlayerThemeUnlock.player_id == player_id).order_by(
+                    ThemeUnlockRule.theme_slug)).all()
+                profiles.append({
+                    **profile,
+                    "age_band": player.age_band,
+                    "badge_count": badge_count,
+                    "unlocked_themes": unlocked_themes,
+                    "unlocked_theme_count": len(unlocked_themes),
+                })
+            return {"profiles": profiles}
 
     @app.post('/api/__isolated/teacher-fixture')
     def teacher_fixture(payload: dict):
@@ -185,6 +262,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reward-scenario", action="store_true", help="activate synthetic policy fixture only")
     parser.add_argument("--teacher-scenario", action="store_true", help="enable disposable teacher relationship fixture")
+    parser.add_argument("--review-scenario", action="store_true",
+                        help="seed two disposable assigned children for the authenticated review launcher")
     parser.add_argument("--external-books", action="store_true",
                         help="pass DATA4LIBRARY_API_KEY explicitly to the isolated book API client")
     parser.add_argument("--local-rag", action="store_true",
@@ -197,7 +276,8 @@ def main():
     import uvicorn
     print(f"ISOLATED TEST: in-memory SQLite, profile={'production' if args.production_profile else 'development'}, 127.0.0.1:{args.port}; data is lost on exit", flush=True)
     uvicorn.run(build_app(args.reward_scenario, args.production_profile,
-                          args.teacher_scenario, args.external_books, args.local_rag),
+                          args.teacher_scenario, args.external_books, args.local_rag,
+                          args.review_scenario),
                 host="127.0.0.1", port=args.port, workers=1)
 
 

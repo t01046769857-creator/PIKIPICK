@@ -15,6 +15,12 @@ const ChestAttractionLab = import.meta.env.DEV
 const PikiRigLab = import.meta.env.DEV
   ? lazy(() => import('./components/PikiRigLab').then((module) => ({ default: module.PikiRigLab })))
   : () => null;
+const IsolatedReviewLauncher = import.meta.env.MODE === 'isolated'
+  ? lazy(() => import('./components/IsolatedReviewLauncher').then((module) => ({ default: module.IsolatedReviewLauncher })))
+  : () => null;
+const IsolatedReviewDashboard = import.meta.env.MODE === 'isolated'
+  ? lazy(() => import('./components/IsolatedReviewDashboard').then((module) => ({ default: module.IsolatedReviewDashboard })))
+  : () => null;
 
 const pathname = window.location.pathname;
 const query = new URLSearchParams(window.location.search);
@@ -28,6 +34,10 @@ const page = import.meta.env.DEV && pathname === '/dev/piki-rig-lab' ? <Suspense
   : import.meta.env.DEV && pathname === '/dev/piki-intro-gsap' ? <PikiIntroGsapPreview />
   : useV3SecretLandRoutePreview ? <SecretLandPhaserScene />
   : import.meta.env.DEV && pathname === '/play/world-phaser-scenes' ? <SecretLandScenePreview />
+  : import.meta.env.MODE === 'isolated' && (pathname === '/teacher/dashboard' || pathname === '/__review/start')
+    ? <Suspense fallback={<p>검수 아동을 불러오는 중…</p>}><IsolatedReviewLauncher /></Suspense>
+  : import.meta.env.MODE === 'isolated' && pathname.startsWith('/__review/teacher/')
+    ? <Suspense fallback={<p>기관 놀이 기록을 불러오는 중…</p>}><IsolatedReviewDashboard playerId={pathname.split('/').at(-1) ?? ''} /></Suspense>
   : pathname === '/play/world-phaser' ? <SecretLandPhaserScene />
   : pathname === '/teacher/login' ? <TeacherLogin />
   : pathname === '/teacher/dashboard' ? <TeacherDashboard />

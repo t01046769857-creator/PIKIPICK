@@ -117,6 +117,66 @@ class IsolatedServerTests(unittest.TestCase):
             self.assertNotEqual(result.status_code, 403)
             self.assertEqual(client.post('/api/rag/index').status_code, 403)
 
+    def test_review_profiles_require_teacher_auth_and_play_uses_assigned_child_lease(self):
+        app = build_app(reward_scenario=True, production_profile=True, review_scenario=True)
+        with TestClient(app) as client:
+            identity = client.get('/__isolated_identity').json()
+            self.assertTrue(identity['review_scenario'])
+            self.assertEqual(client.get('/api/__isolated/review/profiles').status_code, 401)
+            self.assertEqual(client.post('/api/__isolated/teacher-fixture',
+                json={'player_id': '20000000-0000-4000-8000-000000000001'}).status_code, 404)
+
+            login = client.post('/api/teacher/auth/login', json={
+                'email': 'teacher.fixture@example.invalid', 'password': 'safe-test-password'})
+            self.assertEqual(login.status_code, 200, login.text)
+            teacher_token = login.json()['access_token']
+            teacher_headers = {'Authorization': f'Bearer {teacher_token}'}
+            profiles_response = client.get('/api/__isolated/review/profiles', headers=teacher_headers)
+            self.assertEqual(profiles_response.status_code, 200, profiles_response.text)
+            profiles = {profile['key']: profile for profile in profiles_response.json()['profiles']}
+            self.assertEqual(set(profiles), {'fresh', 'unlocked'})
+            self.assertEqual(profiles['fresh']['badge_count'], 0)
+            self.assertEqual(profiles['fresh']['unlocked_theme_count'], 0)
+            self.assertEqual(profiles['unlocked']['badge_count'], 0)
+
+            children = client.get('/api/teacher/children', headers=teacher_headers)
+            self.assertEqual(children.status_code, 200, children.text)
+            self.assertEqual({child['id'] for child in children.json()['children']},
+                             {profile['player_id'] for profile in profiles.values()})
+
+            player_id = profiles['fresh']['player_id']
+            lease = client.post(f'/api/teacher/children/{player_id}/institution-play',
+                                json={}, headers=teacher_headers)
+            self.assertEqual(lease.status_code, 200, lease.text)
+            lease_token = lease.json()['institution_play_token']
+            session_token = uuid4().hex + uuid4().hex
+            session_response = client.post('/api/sessions', json={
+                'activity_slug': 'rock-paper-scissors', 'activity_version': '1.0.0',
+                'client_session_id': str(uuid4()), 'player_id': player_id,
+                'session_token': session_token, 'mode': 'WIN',
+                'institution_play_token': lease_token,
+            })
+            self.assertEqual(session_response.status_code, 201, session_response.text)
+            session_id = session_response.json()['id']
+            event = client.post(f'/api/sessions/{session_id}/events', json={
+                'client_event_id': str(uuid4()), 'sequence': 1, 'event_type': 'round_result',
+                'round_index': 1, 'success': True, 'occurred_at': '2026-12-12T00:00:00Z',
+                'details': {'mode': 'WIN', 'player': 'ROCK', 'opponent': 'SCISSORS'},
+            }, headers={'Authorization': f'Bearer {session_token}'})
+            self.assertEqual(event.status_code, 201, event.text)
+
+            institutional = client.get(
+                f'/api/teacher/children/{player_id}/dashboard', headers=teacher_headers)
+            self.assertEqual(institutional.status_code, 200, institutional.text)
+            self.assertEqual(institutional.json()['summary']['participations'], 1)
+            self.assertEqual(institutional.json()['summary']['attempts'], 1)
+            home = client.get(
+                f'/api/manager/children/{player_id}/home-dashboard', headers=teacher_headers)
+            self.assertEqual(home.status_code, 403, home.text)
+            refreshed = client.get('/api/__isolated/review/profiles', headers=teacher_headers).json()
+            fresh = next(profile for profile in refreshed['profiles'] if profile['key'] == 'fresh')
+            self.assertGreaterEqual(fresh['badge_count'], 1)
+
     def test_expression_slug_and_policy_are_separate(self):
         app = build_app()
         with app.state.database.session_factory() as db:

@@ -1,5 +1,42 @@
 import { apiBase } from '../apiBase';
 export type TeacherChild = { id: string; age_band: number | null; assigned_at: string };
+export type IsolatedReviewProfile = {
+  key: 'fresh' | 'unlocked';
+  label: string;
+  description: string;
+  player_id: string;
+  badge_count: number;
+  unlocked_themes: string[];
+  unlocked_theme_count: number;
+};
+export type InstitutionChildDashboard = {
+  child: { id: string; age_band: number | null };
+  period_days: number;
+  summary: {
+    participations: number;
+    attempts: number;
+    target_choices: number;
+    target_misses: number;
+  };
+  activities: {
+    activity: string;
+    activity_slug: string;
+    participations: number;
+    attempts: number;
+    target_choices: number;
+    target_misses: number;
+  }[];
+  recent_sessions: {
+    date: string;
+    activity: string;
+    activity_slug: string;
+    rule: string | null;
+    attempts: number;
+    target_choices: number;
+    target_misses: number;
+    status: string;
+  }[];
+};
 export type TeacherDashboardData = {
   child: { id: string; age_band: number | null };
   scope: 'HOME_PLAY_HISTORY';
@@ -46,6 +83,10 @@ export async function loginTeacher(email: string, password: string) {
 export function clearTeacherSession() { sessionStorage.removeItem(tokenKey); }
 export function hasTeacherSession() { return Boolean(token()); }
 export const getTeacherChildren = () => request<{ children: TeacherChild[] }>('/api/teacher/children');
+export const getIsolatedReviewProfiles = () => request<{ profiles: IsolatedReviewProfile[] }>(
+  '/api/__isolated/review/profiles');
+export const getInstitutionChildDashboard = (id: string, days = 30) => request<InstitutionChildDashboard>(
+  `/api/teacher/children/${encodeURIComponent(id)}/dashboard?days=${days}`);
 export const getTeacherDashboard = (id: string, days: number) => request<TeacherDashboardData>(`/api/manager/children/${encodeURIComponent(id)}/home-dashboard?days=${days}`);
 export const issueInstitutionPlay = (id: string) => request<{ institution_play_token: string; player_id: string; expires_at: string }>(
   `/api/teacher/children/${encodeURIComponent(id)}/institution-play`, { method: 'POST', body: JSON.stringify({}) });

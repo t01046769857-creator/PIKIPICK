@@ -424,19 +424,19 @@ const source: ReadonlyArray<{ number: number; name: string; ruleSlug: string; ac
     "number": 68,
     "name": "노란 꽃송이",
     "ruleSlug": "draft-v1:EXPRESSION:experience",
-    "activeCandidate": false
+    "activeCandidate": true
   },
   {
     "number": 69,
     "name": "빨간 사과",
     "ruleSlug": "draft-v1:EXPRESSION:ROCK",
-    "activeCandidate": false
+    "activeCandidate": true
   },
   {
     "number": 70,
     "name": "참나무 도토리",
     "ruleSlug": "draft-v1:EXPRESSION:SCISSORS",
-    "activeCandidate": false
+    "activeCandidate": true
   }
 ] as const;
 

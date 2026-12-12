@@ -11,10 +11,9 @@ from backend.migrate import apply_migrations, seed_activities, seed_expression_a
 from backend.models import (Activity, ActivityVersion, Player, TeacherAccount, Institution, EnrolledChild,
                             InstitutionPlayLease, TeacherChildAssignment, TeacherInstitutionMembership, utcnow)
 from backend.main import hash_token, hash_password
-from backend.reward_models import BadgeDefinition, PlayerBadge
-from backend.reward_service import reconcile_rewards
 from backend.reward_catalog_preflight import read_frontend_catalog
 from backend.reward_rules import active_badge_rules
+from backend.learning_validation import GAME_RULES, expected_answer
 from backend.tests.test_api import LiveApi
 from backend.settings import Settings
 
@@ -84,16 +83,16 @@ class RewardIntegrationTests(unittest.TestCase):
         apply_migrations(engine, include_rewards=True)
         seed_activities(engine)
         seed_learning_activities(engine, activate=True)
-        # Synthetic thresholds exist only in this isolated SQLite test fixture.
-        # Production theme policy remains unapproved until the owner supplies it.
+        # The isolated fixture mirrors the approved production policy without
+        # touching production tables.
         test_approved_slugs = {entry.slug for entry in read_frontend_catalog()
                                if entry.slug in {rule.slug for rule in active_badge_rules()}}
         seed_reward_catalog(
             engine, activate=True, approve_badge_catalog=True,
             approved_badge_slugs=test_approved_slugs,
-            theme_requirements={"sprout-hill": 4, "magic-spring": 10,
-                                "rainbow-bridge": 20, "cloud-garden": 30,
-                                "starlight-palace": 40},
+            theme_requirements={"sprout-hill": 4, "magic-spring": 8,
+                                "rainbow-bridge": 11, "cloud-garden": 21,
+                                "starlight-palace": 34},
             approve_theme_policy=True, activate_themes=True,
         )
         seed_expression_activity(engine, activate=True)
@@ -277,16 +276,24 @@ class RewardIntegrationTests(unittest.TestCase):
             "session_token": token, "mode": "COUNT",
         })
         self.assertEqual(status, 201, session)
-        with self.database.session_factory() as db:
-            definitions = db.scalars(select(BadgeDefinition).where(
-                BadgeDefinition.is_active.is_(True)).limit(4)).all()
-            self.assertEqual(len(definitions), 4)
-            for definition in definitions:
-                db.add(PlayerBadge(player_id=session["player_id"], badge_id=definition.id,
-                                   source_session_id=session["id"]))
-            delta = reconcile_rewards(db, session["player_id"], session["id"])
-            db.commit()
-        self.assertIn("sprout-hill", delta["unlocked_themes"])
+        endpoint = f"/api/sessions/{session['id']}/events"
+        for sequence, index in enumerate(range(6), start=1):
+            answer, _ = expected_answer("finger-count", 1, index)
+            status, body = self.api.request("POST", endpoint, {
+                "client_event_id": str(uuid4()), "sequence": sequence,
+                "event_type": "round_result", "round_index": sequence,
+                "success": True, "occurred_at": "2026-12-02T00:00:00Z",
+                "details": {"problem_id": f"count-1-{index}", "level": 1,
+                            "rule_id": "count-0-10", "used_hint": False,
+                            "touch_events": 0, "selected_answer": answer,
+                            "attempt_index": 1},
+            }, token)
+            self.assertEqual(status, 201, body)
+        status, rewards = self.api.request(
+            "GET", f"/api/sessions/{session['id']}/rewards", token=token)
+        self.assertEqual(status, 200, rewards)
+        self.assertTrue(next(theme for theme in rewards["themes"]
+                             if theme["theme_slug"] == "sprout-hill")["unlocked"])
 
     def test_expression_milestones_award_once_without_scoring(self):
         token = "reward_test_" + uuid4().hex
@@ -444,6 +451,141 @@ class RewardIntegrationTests(unittest.TestCase):
         self.assertEqual(len(snapshots[-1]), 11)
         self.assertLessEqual(len(snapshots[0]), len(snapshots[1]))
         self.assertLessEqual(len(snapshots[1]), len(snapshots[2]))
+
+    def test_all_seventy_active_badges_are_reached_by_validated_events(self):
+        """Use API events only; no badge or theme rows are inserted by the test."""
+        player_id = str(uuid4())
+
+        def start(slug, mode, token):
+            status, session = self.api.request("POST", "/api/sessions", {
+                "activity_slug": slug, "activity_version": "1.0.0",
+                "client_session_id": str(uuid4()), "player_id": player_id,
+                "session_token": token, "mode": mode,
+            })
+            self.assertEqual(status, 201, session)
+            return session
+
+        def event(session, sequence, event_type, *, success=None, details=None, occurred_at="2026-12-10T00:00:00Z"):
+            payload = {
+                "client_event_id": str(uuid4()), "sequence": sequence,
+                "event_type": event_type, "occurred_at": occurred_at,
+                "details": details or {},
+            }
+            if success is not None:
+                payload["round_index"] = sequence
+                payload["success"] = success
+            status, body = self.api.request(
+                "POST", f"/api/sessions/{session['id']}/events", payload,
+                session["session_token"],
+            )
+            self.assertEqual(status, 201, body)
+            return body
+
+        learning_modes = {
+            "muk-jji-ppa": "ATTACK",
+            "finger-count": "COUNT",
+            "number-play": "ADD",
+            "pattern-order": "PATTERN",
+        }
+        problem_prefix = {
+            "muk-jji-ppa": "muk", "finger-count": "count",
+            "number-play": "number", "pattern-order": "pattern",
+        }
+        for slug, mode in learning_modes.items():
+            first = start(slug, mode, "all-badges-" + uuid4().hex)
+            sequence = 1
+            retry_answer, retry_options = expected_answer(slug, 1, 99)
+            wrong = next(value for value in retry_options if value != retry_answer)
+            event(first, sequence, "round_result", success=False, details={
+                "problem_id": f"{problem_prefix[slug]}-1-99", "level": 1,
+                "rule_id": {
+                    "muk-jji-ppa": "muk-rps", "finger-count": "count-0-10",
+                    "number-play": "number-order", "pattern-order": "pattern-match",
+                }[slug], "used_hint": False, "touch_events": 0,
+                "selected_answer": wrong, "attempt_index": 1,
+            })
+            sequence += 1
+            event(first, sequence, "round_result", success=True, details={
+                "problem_id": f"{problem_prefix[slug]}-1-99", "level": 1,
+                "rule_id": {
+                    "muk-jji-ppa": "muk-rps", "finger-count": "count-0-10",
+                    "number-play": "number-order", "pattern-order": "pattern-match",
+                }[slug], "used_hint": False, "touch_events": 0,
+                "selected_answer": retry_answer, "attempt_index": 2,
+            })
+            sequence += 1
+            for level in range(1, len(GAME_RULES[slug][1]) + 1):
+                rule_id = GAME_RULES[slug][1][level - 1]
+                for index in range(3):
+                    answer, _ = expected_answer(slug, level, index)
+                    event(first, sequence, "round_result", success=True, details={
+                        "problem_id": f"{problem_prefix[slug]}-{level}-{index}",
+                        "level": level, "rule_id": rule_id, "used_hint": False,
+                        "touch_events": 0, "selected_answer": answer,
+                        "attempt_index": sequence,
+                    })
+                    sequence += 1
+            event(first, sequence, "session_ended")
+
+            second = start(slug, mode, "all-badges-" + uuid4().hex)
+            event(second, 1, "round_result", success=True, details={
+                "problem_id": f"{problem_prefix[slug]}-1-99", "level": 1,
+                "rule_id": {
+                    "muk-jji-ppa": "muk-rps", "finger-count": "count-0-10",
+                    "number-play": "number-order", "pattern-order": "pattern-match",
+                }[slug], "used_hint": False, "touch_events": 0,
+                "selected_answer": retry_answer, "attempt_index": 1,
+            })
+            event(second, 2, "session_ended")
+
+            third = start(slug, mode, "all-badges-" + uuid4().hex)
+            event(third, 1, "session_ended")
+
+        rps_sessions = []
+        rps_rounds = {
+            "WIN": [("ROCK", "ROCK", False), ("ROCK", "SCISSORS", True),
+                    ("SCISSORS", "PAPER", True), ("PAPER", "ROCK", True)],
+            "LOSE": [("ROCK", "PAPER", True), ("SCISSORS", "ROCK", True),
+                     ("PAPER", "SCISSORS", True)],
+            "DRAW": [("PAPER", "PAPER", True), ("ROCK", "ROCK", True)],
+        }
+        for mode, rounds in rps_rounds.items():
+            session = start("rock-paper-scissors", mode, "all-badges-" + uuid4().hex)
+            rps_sessions.append(session)
+            for sequence, (player, opponent, success) in enumerate(rounds, start=1):
+                event(session, sequence, "round_result", success=success, details={
+                    "mode": mode, "player": player, "opponent": opponent,
+                })
+            event(session, len(rounds) + 1, "session_ended")
+
+        expression = start("imagination-expression", "CREATE", "all-badges-" + uuid4().hex)
+        for sequence, activity_id in enumerate(("number-paint", "magic-garden", "block-workshop"), start=1):
+            event(expression, sequence, "creative_activity_started", details={"activity_id": activity_id})
+        event(expression, 4, "creative_work_saved", details={
+            "activity_id": "number-paint", "work_id": "all-badges-work",
+            "revision": 1, "status": "draft", "content_count": 1,
+        })
+        event(expression, 5, "session_ended")
+
+        status, rewards = self.api.request(
+            "GET", f"/api/sessions/{expression['id']}/rewards",
+            token=expression["session_token"],
+        )
+        self.assertEqual(status, 200, rewards)
+        active_slugs = {rule.slug for rule in active_badge_rules()}
+        earned_slugs = [item["slug"] for item in rewards["badges"]]
+        self.assertEqual(len(active_slugs), 70)
+        self.assertEqual(len(earned_slugs), len(set(earned_slugs)))
+        self.assertEqual(set(earned_slugs), active_slugs)
+        self.assertEqual(rewards["earned_badge_count"], 70)
+        self.assertEqual(
+            {theme["theme_slug"] for theme in rewards["themes"] if theme["unlocked"]},
+            {"sprout-hill", "magic-spring", "rainbow-bridge", "cloud-garden", "starlight-palace"},
+        )
+        self.assertEqual(
+            [theme["required_badges"] for theme in rewards["themes"]],
+            [4, 8, 11, 21, 34],
+        )
 
 
 if __name__ == "__main__":

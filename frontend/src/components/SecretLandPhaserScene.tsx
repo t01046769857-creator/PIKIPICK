@@ -2214,7 +2214,10 @@ class SproutHillScene extends Phaser.Scene {
       }
       unlockedThemes.add(phaserId);
       const alreadyUnlocked = previouslyUnlocked.has(phaserId);
-      if (!alreadyUnlocked && !theme.discovered_at) {
+      // The initial server snapshot restores the unlocked world but must not
+      // replay a one-time unlock celebration on every re-entry.  Only a
+      // later snapshot can represent a newly earned theme.
+      if (!isInitialSnapshot && !alreadyUnlocked && !theme.discovered_at) {
         newlyUnlocked.push({ id: phaserId, label: theme.theme_name ?? findSceneForTheme(phaserId)?.zone.label ?? phaserId, order: theme.theme_order ?? 0, required: theme.required_badges ?? null });
       }
       if ((isInitialSnapshot || alreadyUnlocked || theme.discovered_at) && cloud) {

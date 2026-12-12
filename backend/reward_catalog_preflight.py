@@ -136,11 +136,13 @@ def build_report(include_database: bool = False) -> dict:
         },
         "badges": rows,
         "theme_policy": {
-            "current_tidb_baseline": [0, 4, 11, 21, 34],
-            "code_proposal_in_migrate_py": [0, 1, 2, 3, 4],
-            "user_confirmed": {"sprout-hill": 4},
-            "remaining_user_approval_required": ["magic-spring", "rainbow-bridge", "cloud-garden", "starlight-palace"],
-            "status": "partial_policy_confirmed; no theme activation or overwrite prepared",
+            "current_tidb_baseline": [4, 8, 11, 21, 34],
+            "code_proposal_in_migrate_py": [4, 8, 11, 21, 34],
+            "user_confirmed": {"sprout-hill": 4, "magic-spring": 8,
+                               "rainbow-bridge": 11, "cloud-garden": 21,
+                               "starlight-palace": 34},
+            "remaining_user_approval_required": [],
+            "status": "approved_baseline_for_isolated_validation; production tables remain read-only",
             "active_rows_must_not_change": True,
         },
     }
@@ -216,8 +218,8 @@ def emit_sql(report: dict) -> str:
         )
     lines.extend(
         [
-            "-- No theme rules are inserted or changed: sprout-hill=4 is confirmed; four other thresholds await approval.",
-            "-- Theme activation requires the owner's explicit approval of the complete policy.",
+            "-- No theme rules are inserted or changed by this prepared plan.",
+            "-- Approved thresholds are used only by isolated validation until an operator executes a separately reviewed seed.",
             "COMMIT;",
         ]
     )

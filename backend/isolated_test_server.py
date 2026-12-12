@@ -61,8 +61,8 @@ def build_app(reward_scenario=False, production_profile=False):
         # Synthetic fixture only, not an approval of production policy.
         seed_reward_catalog(engine, activate=True, approve_badge_catalog=True,
             approved_badge_slugs=approved, theme_requirements={"sprout-hill": 4,
-            "magic-spring": 10, "rainbow-bridge": 20, "cloud-garden": 30,
-            "starlight-palace": 40}, approve_theme_policy=True, activate_themes=True)
+            "magic-spring": 8, "rainbow-bridge": 11, "cloud-garden": 21,
+            "starlight-palace": 34}, approve_theme_policy=True, activate_themes=True)
     else:
         seed_reward_catalog(engine)
     runtime_settings = settings.Settings(

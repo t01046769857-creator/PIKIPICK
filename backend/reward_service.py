@@ -130,9 +130,13 @@ def _is_eligible(rule: BadgeRule, sessions: list[tuple[PlaySession, str]], event
                 if activity == "rock-paper-scissors"
                 else _has_recovery(activity_events, require_later_session=True))
     if kind == "session_count":
+        # A completed session is valid evidence even when it contains no
+        # round_result event (for example, a child exits immediately).  Count
+        # the activity's session rows rather than only sessions represented in
+        # the filtered round-event list.
         completed = {
-            event.session_id for event in activity_events
-            if activity_sessions.get(event.session_id) is not None and activity_sessions[event.session_id].status == "completed"
+            session.id for session in activity_sessions.values()
+            if session.status == "completed"
         }
         return len(completed) >= int(criteria.get("sessions", 3))
     if kind == "rps_gesture_variety":

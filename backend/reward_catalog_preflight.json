@@ -9,8 +9,8 @@
     "frontend_unique_slugs": 70,
     "backend_candidate_rules": 71,
     "backend_unique_slugs": 71,
-    "backend_active_candidates": 68,
-    "backend_inactive_candidates": 3,
+    "backend_active_candidates": 70,
+    "backend_inactive_candidates": 1,
     "matched_artwork_rules": 70,
     "missing_images": 0
   },
@@ -1252,7 +1252,7 @@
       "slug": "draft-v1:EXPRESSION:experience",
       "image_path": "frontend/src/assets/badges/collection/badge-68.png",
       "image_exists": true,
-      "frontend_active_candidate": false,
+      "frontend_active_candidate": true,
       "backend_rule_exists": true,
       "backend_rule_active": true,
       "category": "experience",
@@ -1268,13 +1268,12 @@
       "slug": "draft-v1:EXPRESSION:ROCK",
       "image_path": "frontend/src/assets/badges/collection/badge-69.png",
       "image_exists": true,
-      "frontend_active_candidate": false,
+      "frontend_active_candidate": true,
       "backend_rule_exists": true,
-      "backend_rule_active": false,
+      "backend_rule_active": true,
       "category": "creation",
       "criteria": {
-        "kind": "expression_work",
-        "gesture": "ROCK"
+        "kind": "expression_nonempty_work"
       },
       "condition_status": "matched_candidate_rule",
       "prepared_id": "e42580a5-7f48-5d82-ac93-eab5f72fc294"
@@ -1285,13 +1284,13 @@
       "slug": "draft-v1:EXPRESSION:SCISSORS",
       "image_path": "frontend/src/assets/badges/collection/badge-70.png",
       "image_exists": true,
-      "frontend_active_candidate": false,
+      "frontend_active_candidate": true,
       "backend_rule_exists": true,
-      "backend_rule_active": false,
+      "backend_rule_active": true,
       "category": "creation",
       "criteria": {
-        "kind": "expression_work",
-        "gesture": "SCISSORS"
+        "kind": "expression_activity_variety",
+        "distinct": 3
       },
       "condition_status": "matched_candidate_rule",
       "prepared_id": "3a71ede2-f58d-5e9b-b0e3-a9fb066ab1ca"
@@ -1299,29 +1298,28 @@
   ],
   "theme_policy": {
     "current_tidb_baseline": [
-      0,
       4,
+      8,
       11,
       21,
       34
     ],
     "code_proposal_in_migrate_py": [
-      0,
-      1,
-      2,
-      3,
-      4
+      4,
+      8,
+      11,
+      21,
+      34
     ],
     "user_confirmed": {
-      "sprout-hill": 4
+      "sprout-hill": 4,
+      "magic-spring": 8,
+      "rainbow-bridge": 11,
+      "cloud-garden": 21,
+      "starlight-palace": 34
     },
-    "remaining_user_approval_required": [
-      "magic-spring",
-      "rainbow-bridge",
-      "cloud-garden",
-      "starlight-palace"
-    ],
-    "status": "partial_policy_confirmed; no theme activation or overwrite prepared",
+    "remaining_user_approval_required": [],
+    "status": "approved_baseline_for_isolated_validation; production tables remain read-only",
     "active_rows_must_not_change": true
   },
   "database": {

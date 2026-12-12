@@ -357,6 +357,10 @@ p { line-height: 1.6; }
 .app-shell--game .game-panel { width: min(100%, 760px); min-height: 0; grid-template-rows: minmax(0, 1fr) auto; gap: clamp(8px, 1.7vh, 16px); }
 .app-shell--game .opponent-area { min-height: clamp(230px, 36vh, 350px); align-content: center; justify-items: center; }
 .app-shell--game .opponent-area { --opponent-piki-size: clamp(294px, 47.6vh, 448px); }
+.app-shell--game .opponent-area { position: relative; }
+.app-shell--game .game-current-rule { position: absolute; top: 0; left: 50%; transform: translateX(-50%); color: #644b45; font-size: clamp(1.2rem, 2.5vw, 1.6rem); font-weight: 900; white-space: nowrap; }
+.app-shell--game .piki-feedback { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); z-index: 2; }
+.app-shell--game .game-retry-button { min-width: 150px; min-height: 52px; margin-top: 6px; padding: 10px 22px; border: 2px solid #c66b4a; border-radius: 18px; background: #fffaf6; color: #543631; font-size: 1.15rem; font-weight: 900; cursor: pointer; }
 .app-shell--game .piki-feedback { width: min(100%, 360px); margin: -8px auto 0; padding: 8px 14px; border: 3px solid #543631; border-radius: 22px 22px 22px 7px; box-shadow: 0 5px 0 #e4c5a4; text-align: center; }
 .app-shell--game .piki-feedback.success { background: #fff4c9; }
 .app-shell--game .piki-feedback.retry { background: #fff0ed; }

@@ -105,13 +105,13 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   }, [state.phase, state.roundId, soundEnabled]);
 
   useEffect(() => {
-    if (state.phase !== 'RESULT') return undefined;
-    // 결과를 읽을 시간을 준 뒤 성공은 새 문제, 실패는 같은 문제로 자동 진행한다.
+    if (state.phase !== 'RESULT' || !state.result?.success) return undefined;
+    // 성공 결과를 충분히 보여 준 뒤에만 다음 문제로 진행한다.
     feedbackTimer.current = window.setTimeout(() => {
       const requestedAt = devMode ? performance.now() : undefined;
-      dispatch(state.result?.success ? { type: 'NEXT_ROUND', requestedAt } : { type: 'RETRY_ROUND', requestedAt });
+      dispatch({ type: 'NEXT_ROUND', requestedAt });
       feedbackTimer.current = null;
-    }, 1700);
+    }, 2500);
     return () => {
       if (feedbackTimer.current !== null) window.clearTimeout(feedbackTimer.current);
       feedbackTimer.current = null;
@@ -162,6 +162,9 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
     dispatch(action);
   };
   const goBack = () => {
+    if (selectedSecretBadge) { setSelectedSecretBadge(null); return; }
+    if (comingSoonActivity) { setComingSoonActivity(null); return; }
+    if (confirmingReset) { setConfirmingReset(false); return; }
     setConfirmingReset(false);
     setImaginationMenuActive(false);
     const screen = navigationHistory.current.pop();
@@ -273,12 +276,14 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
 
       {gameScreen && <div className="game-panel">
         <div className="opponent-area">
+          <div className="game-current-rule">{modes.find(mode => mode.id === state.mode)?.title}</div>
           <PikiOpponent key={state.celebrationId} gesture={state.opponent} celebrating={partyMoment}
             result={state.phase === 'RESULT' ? (state.result?.success ? 'success' : 'retry') : undefined}/>
           {state.phase === 'RESULT' && <div className={`piki-feedback ${state.result?.success ? 'success' : 'retry'}`} role="status" aria-live="polite">
             {partyMoment && <span className="party-banner">★ 별 5개 완성! 피키 파티! ★</span>}
             <h2>{resultMessage}</h2>
             <p>{state.result?.success ? '별 하나를 받았어요!' : '다시 골라 볼까요?'}</p>
+            {!state.result?.success && <button type="button" className="game-retry-button" onClick={() => dispatch({ type: 'RETRY_ROUND', requestedAt: devMode ? performance.now() : undefined })}>다시 하기</button>}
           </div>}
         </div>
         <div className={`player-choice ${state.phase === 'PLAYING' ? 'player-choice--waiting' : ''}`}>

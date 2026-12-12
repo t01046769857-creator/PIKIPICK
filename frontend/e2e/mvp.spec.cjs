@@ -106,6 +106,7 @@ test('가위바위보: 선택, 결과, 이벤트 및 종료', async ({ page }) =
 });
 
 test('server rewards restore the badge book and secret land without replaying unlocks', async ({ page }) => {
+  test.setTimeout(90000);
   await page.goto('/play/games');
   const rewardState = await page.evaluate(async () => {
     const guest = await (await fetch('/__isolated_api/api/guest/session', { credentials: 'include' })).json();
@@ -155,6 +156,17 @@ test('server rewards restore the badge book and secret land without replaying un
     if (pageNumber < 12) await page.locator('.lxp-secret__pagination button').last().click();
   }
   expect(badgeCardCount).toBe(70);
+
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto('/play/world', { waitUntil: 'domcontentloaded' });
+  const canvas = page.locator('.secret-land-phaser__canvas canvas');
+  await expect(canvas).toBeVisible({ timeout: 20000 });
+  await canvas.click({ position: { x: 360, y: 450 } });
+  await page.keyboard.down('d');
+  await page.waitForTimeout(22000);
+  await page.keyboard.up('d');
+  await expect(page.locator('.lxp-secret__lock-notice')).toBeVisible({ timeout: 5000 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 for (const [id, title, slug] of [

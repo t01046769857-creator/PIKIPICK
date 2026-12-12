@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { activities, ActivitySelection } from './ActivitySelection';
 
 describe('전체 놀이 선택', () => {
-  it('가위바위보와 네 가지 규칙 놀이를 실행 가능한 카드로 제공한다', () => {
+  it('서버 카탈로그를 받기 전에는 확인된 놀이 외 카드를 준비 중으로 표시한다', () => {
     expect(activities).toHaveLength(7);
     expect(new Set(activities.map(activity => activity.id)).size).toBe(7);
-    expect(activities.filter(activity => activity.status === 'READY').map(activity => activity.id)).toEqual(['RPS', 'MUK_JJI_PPA', 'FINGER_COUNT', 'NUMBER', 'PATTERN', 'IMAGINATION']);
-    expect(activities.filter(activity => activity.status === 'COMING_SOON').map(activity => activity.id)).toEqual(['PICTURE_BOOK']);
+    expect(activities.filter(activity => activity.status === 'READY').map(activity => activity.id)).toEqual(['RPS']);
+    expect(activities.filter(activity => activity.status === 'COMING_SOON').map(activity => activity.id)).toEqual(['MUK_JJI_PPA', 'FINGER_COUNT', 'NUMBER', 'PATTERN', 'PICTURE_BOOK', 'IMAGINATION']);
   });
 
   it('카드마다 키보드로 선택할 수 있는 버튼 이름을 렌더링한다', () => {

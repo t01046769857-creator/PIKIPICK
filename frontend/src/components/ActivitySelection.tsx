@@ -22,12 +22,12 @@ export interface ActivityItem {
 
 const defaultActivities: readonly ActivityItem[] = [
   { id: 'RPS', title: '가위바위보', status: 'READY', illustration: 'RPS', pictureLabel: '피키의 바위 가위 보 손동작 그림', tone: 'peach' },
-  { id: 'MUK_JJI_PPA', title: '묵찌빠', status: 'READY', illustration: 'MUK_JJI_PPA', pictureLabel: '서로 마주 보는 피키 손동작 대결 그림', tone: 'mint' },
-  { id: 'FINGER_COUNT', title: '수 세기 놀이', status: 'READY', illustration: 'FINGER_COUNT', pictureLabel: '사물의 개수를 하나씩 세는 그림', tone: 'sky' },
-  { id: 'NUMBER', title: '숫자 놀이', status: 'READY', illustration: 'NUMBER', pictureLabel: '숫자의 관계를 살펴보는 그림', tone: 'lemon' },
-  { id: 'PATTERN', title: '패턴·순서 놀이', status: 'READY', illustration: 'PATTERN', pictureLabel: '색과 모양이 반복되는 순서 그림', tone: 'lilac' },
+  { id: 'MUK_JJI_PPA', title: '묵찌빠', status: 'COMING_SOON', illustration: 'MUK_JJI_PPA', pictureLabel: '서로 마주 보는 피키 손동작 대결 그림', tone: 'mint' },
+  { id: 'FINGER_COUNT', title: '수 세기 놀이', status: 'COMING_SOON', illustration: 'FINGER_COUNT', pictureLabel: '사물의 개수를 하나씩 세는 그림', tone: 'sky' },
+  { id: 'NUMBER', title: '숫자 놀이', status: 'COMING_SOON', illustration: 'NUMBER', pictureLabel: '숫자의 관계를 살펴보는 그림', tone: 'lemon' },
+  { id: 'PATTERN', title: '패턴·순서 놀이', status: 'COMING_SOON', illustration: 'PATTERN', pictureLabel: '색과 모양이 반복되는 순서 그림', tone: 'lilac' },
   { id: 'PICTURE_BOOK', title: '독서', status: 'COMING_SOON', illustration: 'PICTURE_BOOK', pictureLabel: '피키와 함께 그림책을 읽는 놀이 그림', tone: 'rose' },
-  { id: 'IMAGINATION', title: '상상 표현 놀이', status: 'READY', illustration: 'IMAGINATION', pictureLabel: '피키와 함께 만드는 창작 작품 놀이', tone: 'rose' },
+  { id: 'IMAGINATION', title: '상상 표현 놀이', status: 'COMING_SOON', illustration: 'IMAGINATION', pictureLabel: '피키와 함께 만드는 창작 작품 놀이', tone: 'rose' },
 ];
 export { defaultActivities as activities };
 
@@ -44,8 +44,9 @@ function applyCatalog(current: readonly ActivityItem[], catalog: readonly ApiCon
   const byId = new Map(catalog.map(item => [item.id, item]));
   return current.map(activity => {
     const remote = byId.get(activity.id);
-    const locallyPlayable = activity.id === 'MUK_JJI_PPA' || activity.id === 'FINGER_COUNT' || activity.id === 'NUMBER' || activity.id === 'PATTERN';
-    return remote ? { ...activity, title: locallyPlayable || activity.id === 'PICTURE_BOOK' ? activity.title : remote.title, status: locallyPlayable ? 'READY' : remote.status === 'PLAYABLE' ? 'READY' : 'COMING_SOON' } : activity;
+    // The API owns availability; the screen keeps its curated product labels.
+    // This prevents a slow catalog response from changing the visible copy mid-entry.
+    return remote ? { ...activity, status: remote.status === 'PLAYABLE' ? 'READY' : 'COMING_SOON' } : activity;
   });
 }
 
@@ -91,7 +92,7 @@ export function ActivitySelection({ onSelect }: { onSelect: (activity: ActivityI
       <div><h2>피키와 함께 놀아요!</h2><p>그림을 누르고 놀이를 골라요.</p></div>
     </div>
     <div className="activity-selection__grid" role="list" aria-label="놀이 고르기">
-      {activities.map(activity => <button key={activity.id} type="button" role="listitem" className={`activity-card activity-card--${activity.tone}`} onClick={() => onSelect(activity)} aria-label={`${activity.title}, ${activity.status === 'READY' ? '놀이 시작' : '준비 중 안내 보기'}`}>
+      {activities.map(activity => <button key={activity.id} type="button" role="listitem" data-activity-id={activity.id} className={`activity-card activity-card--${activity.tone}`} onClick={() => onSelect(activity)} aria-label={`${activity.title}, ${activity.status === 'READY' ? '놀이 시작' : '준비 중 안내 보기'}`}>
         <ActivityIllustration activity={activity} />
         <strong>{activity.title}</strong>
         {activity.subtitle && <span className="activity-card__description">{activity.subtitle}</span>}

@@ -5,6 +5,7 @@ import { TeacherChildDashboard, TeacherDashboard, TeacherLogin } from './compone
 import { TeacherDemoDashboard } from './components/TeacherDemoDashboard';
 import { SecretLandPhaserScene } from './components/SecretLandPhaserScene';
 import { SecretLandScenePreview } from './components/SecretLandScenePreview';
+import { isLearningGameId } from './game/learning/types';
 import { PikiIntroGsapPreview } from './components/PikiIntroGsapPreview';
 import './styles.css';
 
@@ -17,6 +18,7 @@ const PikiRigLab = import.meta.env.DEV
 
 const pathname = window.location.pathname;
 const query = new URLSearchParams(window.location.search);
+const queryGame = query.get('game');
 const useV3SecretLandRoutePreview = import.meta.env.DEV
   && pathname === '/play/world-phaser-scenes'
   && query.get('testUnlock') === 'walk'
@@ -31,7 +33,8 @@ const page = import.meta.env.DEV && pathname === '/dev/piki-rig-lab' ? <Suspense
   : pathname === '/teacher/dashboard' ? <TeacherDashboard />
   : pathname === '/teacher/demo/child' ? <TeacherDemoDashboard />
   : pathname.startsWith('/teacher/children/') ? <TeacherChildDashboard childId={pathname.split('/').at(-1) ?? ''} />
-  : <App initialPhase={phaseForPlayPath(pathname)} />;
+  : <App initialPhase={phaseForPlayPath(pathname, window.location.search)}
+      initialLearningGameId={isLearningGameId(queryGame) ? queryGame : undefined} />;
 
 let isolatedProfileSafe = true;
 if (import.meta.env.MODE === 'isolated') {

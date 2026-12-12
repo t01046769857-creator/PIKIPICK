@@ -67,7 +67,9 @@ test('가위바위보: 선택, 결과, 이벤트 및 종료', async ({ page }) =
   });
   await page.goto('/play/games');
   const guestBefore = await page.evaluate(async () => (await fetch('/__isolated_api/api/guest/session', { credentials: 'include' })).json());
-  await page.locator('.activity-card').filter({ hasText: '피키와 가위바위보' }).click();
+  const rpsCard = page.locator('.activity-card[data-activity-id="RPS"]');
+  await expect(rpsCard).toHaveAttribute('aria-label', /놀이 시작/);
+  await rpsCard.click();
   await page.locator('[data-mode="WIN"]').click();
   await page.locator('.gesture-button').first().click();
   await expect(page.locator('.game-badge-notice')).toContainText('구름 위 수정 궁전');
@@ -103,17 +105,21 @@ test('가위바위보: 선택, 결과, 이벤트 및 종료', async ({ page }) =
   await expect(own).toBeVisible();
 });
 
-for (const title of ['묵찌빠', '수 세기 놀이', '숫자 놀이', '패턴·순서 놀이']) {
+for (const [id, title, slug] of [
+  ['MUK_JJI_PPA', '묵찌빠', 'muk-jji-ppa'], ['FINGER_COUNT', '수 세기 놀이', 'finger-count'],
+  ['NUMBER', '숫자 놀이', 'number-play'], ['PATTERN', '패턴·순서 놀이', 'pattern-order'],
+]) {
   test(`${title}: 화면 선택, 수행 및 기록`, async ({ page }) => {
     await page.goto('/play/games');
-    await page.locator('.activity-card').filter({ hasText: title }).click();
+    const card = page.locator(`.activity-card[data-activity-id="${id}"]`);
+    await expect(card).toHaveAttribute('aria-label', /놀이 시작/);
+    await card.click();
     await expect(page.locator('.learning-games')).toBeVisible();
     await page.locator('.learning-choice').first().click();
     await expect(page.locator('.learning-feedback')).toBeVisible();
-    const slugs = { '묵찌빠': 'muk-jji-ppa', '수 세기 놀이': 'finger-count', '숫자 놀이': 'number-play', '패턴·순서 놀이': 'pattern-order' };
-    await waitForEvent(slugs[title], 'round_result');
+    await waitForEvent(slug, 'round_result');
     await page.getByRole('button', { name: '놀이 고르기로' }).click();
-    await waitForEvent(slugs[title], 'session_ended');
+    await waitForEvent(slug, 'session_ended');
   });
 }
 

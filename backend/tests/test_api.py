@@ -18,7 +18,8 @@ import uvicorn
 
 from backend.database import Database
 from backend.main import create_app, hash_password, hash_token
-from backend.migrate import apply_migrations, inventory, SchemaConflict, seed_activities
+from backend.migrate import (apply_migrations, inventory, SchemaConflict, seed_activities,
+                             seed_expression_activity, seed_learning_activities)
 from backend.models import (Activity, ActivityVersion, EnrolledChild, HomeRecordAccessGrant, Institution,
                             InstitutionPlayLease, PlaySession, TeacherAccount, TeacherAuthSession,
                             TeacherChildAssignment, TeacherInstitutionMembership, ManagerAccessAuditLog, utcnow)
@@ -105,6 +106,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(by_id["RPS"]["status"], "PLAYABLE")
         self.assertEqual(by_id["MUK_JJI_PPA"]["status"], "COMING_SOON")
         self.assertEqual(by_id["MUK_JJI_PPA"]["metric_keys"], [])
+
+    def test_lxp_catalog_uses_active_database_versions(self):
+        seed_learning_activities(self.database.engine, activate=True)
+        seed_expression_activity(self.database.engine, activate=True)
+        status, catalog = self.api.request("GET", "/api/content-catalog")
+        self.assertEqual(status, 200)
+        by_slug = {content["slug"]: content for content in catalog["contents"]}
+        self.assertEqual(by_slug["muk-jji-ppa"]["status"], "PLAYABLE")
+        self.assertEqual(by_slug["imagination-expression"]["status"], "PLAYABLE")
+        self.assertEqual(by_slug["picture-book"]["status"], "COMING_SOON")
 
     def test_save_read_retry_and_pagination(self):
         session = self.session()

@@ -23,7 +23,8 @@ import { useGameRecording } from './game/useGameRecording';
 import { gestureLabel } from './game/rules';
 import { playCelebrationChime, playChoiceRhythm } from './game/rhythm';
 import type { GameInput, GameMode, Gesture, Phase } from './game/types';
-import type { LearningGameId } from './game/learning/types';
+import { isLearningGameId, type LearningGameId } from './game/learning/types';
+import { fetchContentCatalog, type ApiContent } from './game/contentCatalog';
 import { readLastLearningGame } from './game/learning/storage';
 import './styles.css';
 
@@ -35,24 +36,29 @@ const modes: { id: GameMode; title: string; description: string }[] = [
 const gestures: Gesture[] = ['ROCK', 'SCISSORS', 'PAPER'];
 const devMode = import.meta.env.DEV;
 
-export function phaseForPlayPath(pathname: string): Phase {
+export function phaseForPlayPath(pathname: string, search = ''): Phase {
   if (pathname === '/play/world') return 'SECRET_LAND';
   if (pathname === '/play/games') return 'ACTIVITY_SELECT';
   if (pathname === '/play/imagination') return 'IMAGINATION_EXPRESSION';
-  if (pathname === '/play/learning') return 'LEARNING_PLAY';
+  if (pathname === '/play/learning') {
+    const game = new URLSearchParams(search).get('game');
+    return isLearningGameId(game) ? 'LEARNING_PLAY' : 'ACTIVITY_SELECT';
+  }
   return 'START';
 }
 
-export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }) {
+export default function App({ initialPhase = 'START', initialLearningGameId }: { initialPhase?: Phase; initialLearningGameId?: LearningGameId }) {
   const [state, dispatch] = useReducer(gameReducer, initialState, (baseState) => {
     const savedRecords = readSavedRecords();
-    return { ...baseState, ...(savedRecords ?? {}), phase: initialPhase };
+    return { ...baseState, ...(savedRecords ?? {}), phase: initialPhase, learningGameId: initialLearningGameId ?? null };
   });
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [imaginationMenuActive, setImaginationMenuActive] = useState(initialPhase === 'IMAGINATION_EXPRESSION');
   const [comingSoonActivity, setComingSoonActivity] = useState<ActivityItem | null>(null);
   const [selectedSecretBadge, setSelectedSecretBadge] = useState<SecretBadge | null>(null);
+  const [routeCatalog, setRouteCatalog] = useState<ApiContent[] | null>(null);
+  const [routeCatalogResolved, setRouteCatalogResolved] = useState(false);
   const navigationHistory = useRef<Pick<GameState, 'phase' | 'mode' | 'learningGameId' | 'opponent' | 'result'>[]>([]);
   const measuredInputId = useRef(0);
   const measuredAdvanceId = useRef(0);
@@ -70,10 +76,28 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
   }, [state.successCount, state.partyCount]);
 
   useEffect(() => {
+    const needsCatalog = state.phase === 'LEARNING_PLAY' || state.phase === 'IMAGINATION_EXPRESSION';
+    if (!needsCatalog) {
+      setRouteCatalog(null);
+      setRouteCatalogResolved(false);
+      return undefined;
+    }
+    let active = true;
+    setRouteCatalogResolved(false);
+    void fetchContentCatalog().then(catalog => {
+      if (!active) return;
+      setRouteCatalog(catalog ?? []);
+      setRouteCatalogResolved(true);
+    });
+    return () => { active = false; };
+  }, [state.phase, state.learningGameId]);
+
+  useEffect(() => {
     const path = state.phase === 'START' ? '/play' : state.phase === 'SECRET_LAND' ? '/play/world'
-      : state.phase === 'ACTIVITY_SELECT' ? '/play/games' : state.phase === 'IMAGINATION_EXPRESSION' ? '/play/imagination' : state.phase === 'LEARNING_PLAY' ? '/play/learning' : null;
+      : state.phase === 'ACTIVITY_SELECT' ? '/play/games' : state.phase === 'IMAGINATION_EXPRESSION' ? '/play/imagination'
+        : state.phase === 'LEARNING_PLAY' ? `/play/learning?game=${encodeURIComponent(state.learningGameId ?? 'MUK_JJI_PPA')}` : null;
     if (path && window.location.pathname !== path) window.history.replaceState(null, '', path);
-  }, [state.phase]);
+  }, [state.phase, state.learningGameId]);
 
   useEffect(() => {
     if (state.phase !== 'PLAYING' || !soundEnabled) return undefined;
@@ -160,6 +184,25 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
 
   const learningGameId: LearningGameId = state.learningGameId ?? readLastLearningGame() ?? 'MUK_JJI_PPA';
 
+  const routeSlug = state.phase === 'IMAGINATION_EXPRESSION'
+    ? 'imagination-expression'
+    : ({ MUK_JJI_PPA: 'muk-jji-ppa', COUNTING: 'finger-count', NUMBER: 'number-play', PATTERN: 'pattern-order' } as const)[learningGameId];
+  const routeContent = routeCatalog?.find(content => content.slug === routeSlug);
+  const routeUnavailable = (state.phase === 'LEARNING_PLAY' || state.phase === 'IMAGINATION_EXPRESSION')
+    && (!routeCatalogResolved || routeContent?.status !== 'PLAYABLE');
+
+  if (routeUnavailable) {
+    const message = routeCatalogResolved
+      ? '이 놀이는 아직 준비 중이에요.'
+      : '놀이 정보를 확인하고 있어요.';
+    return <main className="app-shell app-shell--game-flow"><section className="play-card"><div className="center-panel" role="status">
+      <PikiCharacter expression="curious" size="medium" />
+      <h2>{message}</h2>
+      <p>{routeCatalogResolved ? '놀이 고르기에서 이용할 수 있는 놀이를 선택해 주세요.' : '잠시만 기다려 주세요.'}</p>
+      {routeCatalogResolved && <button type="button" className="primary" onClick={() => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })}>놀이 고르기</button>}
+    </div></section></main>;
+  }
+
   const isImaginationMenu = state.phase === 'IMAGINATION_EXPRESSION' && imaginationMenuActive;
 
   return <main className={`app-shell app-shell--game-flow ${gameScreen ? 'app-shell--game' : ''} ${state.phase === 'SECRET_LAND' ? 'app-shell--secret-land' : ''} ${isImaginationMenu ? 'app-shell--imagination' : ''}`}>
@@ -193,6 +236,10 @@ export default function App({ initialPhase = 'START' }: { initialPhase?: Phase }
       </div>}
 
       {state.phase === 'ACTIVITY_SELECT' && <ActivitySelection onSelect={activity => {
+        if (activity.status !== 'READY') {
+          setComingSoonActivity(activity);
+          return;
+        }
         if (activity.id === 'RPS') navigate({ type: 'OPEN_RPS_MODE_SELECT' });
         else if (activity.id === 'IMAGINATION') navigate({ type: 'OPEN_IMAGINATION_EXPRESSION' });
         else if (activity.id === 'MUK_JJI_PPA') navigate({ type: 'OPEN_LEARNING_GAME', gameId: 'MUK_JJI_PPA' });

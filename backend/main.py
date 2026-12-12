@@ -565,9 +565,14 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
             for activity in activities]}
 
     @application.get("/api/content-catalog")
-    def content_catalog():
-        """LXP discovery metadata; COMING_SOON never means executable."""
-        return {"contents": public_catalog()}
+    def content_catalog(db: Session = Depends(get_db)):
+        """LXP discovery metadata backed by the active DB activity versions."""
+        published_slugs = set(db.scalars(
+            select(Activity.slug)
+            .join(ActivityVersion, ActivityVersion.activity_id == Activity.id)
+            .where(Activity.is_active.is_(True), ActivityVersion.is_active.is_(True))
+        ).all())
+        return {"contents": public_catalog(published_slugs)}
 
     @application.get("/api/books/search")
     def search_books(keyword: str = Query(min_length=1, max_length=80), age: int = Query(default=5, ge=5, le=7),

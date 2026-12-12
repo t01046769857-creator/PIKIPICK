@@ -12,7 +12,8 @@ describe('game state', () => {
     expect(phaseForPlayPath('/play/world')).toBe('SECRET_LAND');
     expect(phaseForPlayPath('/play/games')).toBe('ACTIVITY_SELECT');
     expect(phaseForPlayPath('/play/imagination')).toBe('IMAGINATION_EXPRESSION');
-    expect(phaseForPlayPath('/play/learning')).toBe('LEARNING_PLAY');
+    expect(phaseForPlayPath('/play/learning')).toBe('ACTIVITY_SELECT');
+    expect(phaseForPlayPath('/play/learning', '?game=COUNTING')).toBe('LEARNING_PLAY');
   });
   it.each(['START', 'ACTIVITY_SELECT', 'IMAGINATION_EXPRESSION', 'LEARNING_PLAY', 'MODE_SELECT', 'RULE_PRACTICE', 'RECORDS', 'SECRET_LAND', 'BADGE_COLLECTION'] as const)('navigates to %s and restores the round without rolling back rewards', phase => {
     const playing = { ...playingState('WIN', 'SCISSORS'), successCount: 4, partyCount: 0 };

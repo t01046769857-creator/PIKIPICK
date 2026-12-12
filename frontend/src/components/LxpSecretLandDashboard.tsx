@@ -26,6 +26,8 @@ type Props = {
   onBack: () => void;
   onBadges: () => void;
   onPlay: () => void;
+  openOverlay?: (close: () => void) => void;
+  closeOverlay?: () => void;
 };
 
 function earnedIds(successCount: number): Set<SecretBadge['id']> {
@@ -129,7 +131,7 @@ function LegacyLxpSecretLandDashboardV2({ successCount, partyCount, roundCount, 
   const earnedBadges = secretBadges.filter(badge => earned.has(badge.id)).map(fantasyConceptForBadge);
   return <div className="lxp-secret"><div className="lxp-secret__top"><section className="lxp-secret__preview" aria-label="획득한 배지 미리보기"><span>내가 발견한 보물</span><div>{earnedBadges.length ? earnedBadges.slice(0, 5).map(concept => <BadgeVisual key={concept.id} concept={concept} earned />) : <small>아직 발견한 배지가 없어요.</small>}</div></section><button type="button" className="lxp-secret__badge-button" onClick={onBadges} aria-label="나의 배지함 열기"><span aria-hidden="true">🎒</span><span>나의 배지함 열기</span></button></div><section className="lxp-secret__map" aria-labelledby="lxp-secret-title"><div className="lxp-secret__heading"><span>피키와 함께 떠나는</span><h2 id="lxp-secret-title">비밀길을 찾아요!</h2><p>내가 해 본 놀이가 모험길에 남아요.</p></div><Path successCount={successCount} roundCount={roundCount} /><div className="lxp-secret__piki"><PikiCharacter expression={successCount ? 'successHappy' : 'curious'} size="small" /><span>피키</span></div><button type="button" className="lxp-secret__play" onClick={onPlay}>새 놀이 만나기 <span aria-hidden="true">→</span></button></section><div className="lxp-secret__bottom"><section className="lxp-secret__story"><span aria-hidden="true">🌿</span><div><span>조금만 더 노력하면!</span><h2>다음 목표는 아직 정하지 않았어요</h2><p>기록이 충분해지면 다음 경험을 연결해 보여 줄게요.</p></div></section><section className="lxp-secret__story lxp-secret__story--memory"><span aria-hidden="true">📖</span><div><span>그땐 이런 일이 펼쳐져!</span><h2>내 놀이 기억</h2><p>기록과 연결된 배지만 보여줘요.</p><div className="lxp-secret__earned">{earnedBadges.map(concept => <BadgeVisual key={concept.id} concept={concept} earned />)}{!earnedBadges.length && <small>아직 연결된 배지가 없어요.</small>}</div></div></section></div></div>;
 }
-export function LxpBadgeCollection({ successCount, onSelect, onPlay }: { successCount: number; onSelect: (badge: SecretBadge) => void; onPlay: () => void }) {
+export function LxpBadgeCollection({ successCount, onSelect, onPlay, openOverlay, closeOverlay }: { successCount: number; onSelect: (badge: SecretBadge) => void; onPlay: () => void; openOverlay?: (close: () => void) => void; closeOverlay?: () => void }) {
   const [page, setPage] = useState(0);
   const [reaction, setReaction] = useState<'curious' | 'surprised' | 'successHappy'>('curious');
   const [rewards, setRewards] = useState<RewardSnapshot | null>(null);
@@ -179,7 +181,7 @@ export function LxpBadgeCollection({ successCount, onSelect, onPlay }: { success
       const message = document.createElement('strong');
       message.textContent = '\uC544\uC9C1 \uB9CC\uB098\uC9C0 \uC54A\uC558\uC5B4\uC694';
       detail.appendChild(message);
-      const close = () => backdrop.remove();
+      const close = () => closeOverlay ? closeOverlay() : backdrop.remove();
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'primary';
@@ -190,6 +192,7 @@ export function LxpBadgeCollection({ successCount, onSelect, onPlay }: { success
       backdrop.addEventListener('click', close);
       backdrop.appendChild(detail);
       document.body.appendChild(backdrop);
+      openOverlay?.(() => backdrop.remove());
       button.focus();
     };
     lockedCards.forEach(card => {
@@ -197,7 +200,7 @@ export function LxpBadgeCollection({ successCount, onSelect, onPlay }: { success
       card.addEventListener('click', handleLockedCard, true);
     });
     return () => lockedCards.forEach(card => card.removeEventListener('click', handleLockedCard, true));
-  }, [page, successCount]);
+  }, [page, successCount, rewards]);
   const pageItems = badgeArtworkCatalog.slice(page * pageSize, (page + 1) * pageSize);
   const placeholderCount = Math.max(0, pageSize - pageItems.length);
   const syncStatus = !rewardsLoaded
@@ -210,7 +213,7 @@ export function LxpBadgeCollection({ successCount, onSelect, onPlay }: { success
   void successCount;
   void onSelect;
   void onPlay;
-  return <div className="lxp-secret__collection lxp-secret__collection--badge-page"><header className="lxp-secret__collection-header"><PikiCharacter expression={reaction} size="small" /><div><span>피키와 비밀나라</span><h2>나의 배지함</h2><p>서버에 기록된 배지만 컬러로 보여줘요.</p></div></header><div className="lxp-secret__badge-grid lxp-secret__badge-grid--fantasy" role="list" aria-label="공식 70개 배지 도감">{pageItems.map(artwork => { const earnedBadge = earnedBySlug.get(artwork.ruleSlug); const unlocked = Boolean(earnedBadge?.earned_at); return <button className={`lxp-secret__badge-card ${unlocked ? 'is-earned' : 'is-locked'}`} type="button" role="listitem" key={artwork.number} disabled={!unlocked} onClick={() => { if (!unlocked) return; setReaction('curious'); setSelectedArtwork(artwork); }} aria-label={unlocked ? `${artwork.name}, 획득함` : `${artwork.name}, 아직 획득하지 않음`}><span className={`lxp-secret__badge-art ${unlocked ? 'is-earned' : 'is-locked'}`} aria-hidden="true"><img src={artwork.imageUrl} alt="" /></span><strong>{artwork.name}</strong><small>{unlocked ? '획득함' : '아직 만나지 않았어요'}</small></button>; })}{Array.from({ length: placeholderCount }, (_, index) => <div className="lxp-secret__badge-card lxp-secret__badge-card--placeholder" role="listitem" key={`placeholder-${index}`} aria-label="준비 중"><span className="lxp-secret__badge-placeholder-icon" aria-hidden="true">?</span><strong>준비 중</strong><small>새로운 배지를 준비하고 있어요</small></div>)}</div><p className="lxp-secret__badge-sync-status" role="status">{syncStatus}</p><nav className="lxp-secret__pagination" aria-label="배지 도감 페이지 이동"><button type="button" onClick={() => setPage(current => Math.max(0, current - 1))} disabled={page === 0}>〈 이전</button><span aria-live="polite">{page + 1} / {pageCount}</span><button type="button" onClick={() => setPage(current => Math.min(pageCount - 1, current + 1))} disabled={page === pageCount - 1}>다음 〉</button></nav>{selectedArtwork && <div className="secret-detail-backdrop" role="presentation" onClick={() => setSelectedArtwork(null)}><section className="secret-detail lxp-secret__badge-detail" role="dialog" aria-modal="true" aria-labelledby="official-badge-title" onClick={event => event.stopPropagation()}><span className="lxp-secret__badge-art is-image is-earned" aria-hidden="true"><img src={selectedArtwork.imageUrl} alt="" /></span><span>서버에 기록된 배지</span><h2 id="official-badge-title">{selectedArtwork.name}</h2><p>{earnedBySlug.get(selectedArtwork.ruleSlug)?.description ?? '획득 기록이 서버에 저장되어 있어요.'}</p><button type="button" className="primary" onClick={() => setSelectedArtwork(null)}>배지함으로</button></section></div>}</div>;
+  return <div className="lxp-secret__collection lxp-secret__collection--badge-page"><header className="lxp-secret__collection-header"><PikiCharacter expression={reaction} size="small" /><div><span>피키와 비밀나라</span><h2>나의 배지함</h2><p>서버에 기록된 배지만 컬러로 보여줘요.</p></div></header><div className="lxp-secret__badge-grid lxp-secret__badge-grid--fantasy" role="list" aria-label="공식 70개 배지 도감">{pageItems.map(artwork => { const earnedBadge = earnedBySlug.get(artwork.ruleSlug); const unlocked = Boolean(earnedBadge?.earned_at); return <button className={`lxp-secret__badge-card ${unlocked ? 'is-earned' : 'is-locked'}`} type="button" role="listitem" key={artwork.number} disabled={!unlocked} onClick={() => { if (!unlocked) return; setReaction('curious'); openOverlay?.(() => setSelectedArtwork(null)); setSelectedArtwork(artwork); }} aria-label={unlocked ? `${artwork.name}, 획득함` : `${artwork.name}, 아직 획득하지 않음`}><span className={`lxp-secret__badge-art ${unlocked ? 'is-earned' : 'is-locked'}`} aria-hidden="true"><img src={artwork.imageUrl} alt="" /></span><strong>{artwork.name}</strong><small>{unlocked ? '획득함' : '아직 만나지 않았어요'}</small></button>; })}{Array.from({ length: placeholderCount }, (_, index) => <div className="lxp-secret__badge-card lxp-secret__badge-card--placeholder" role="listitem" key={`placeholder-${index}`} aria-label="준비 중"><span className="lxp-secret__badge-placeholder-icon" aria-hidden="true">?</span><strong>준비 중</strong><small>새로운 배지를 준비하고 있어요</small></div>)}</div><p className="lxp-secret__badge-sync-status" role="status">{syncStatus}</p><nav className="lxp-secret__pagination" aria-label="배지 도감 페이지 이동"><button type="button" onClick={() => setPage(current => Math.max(0, current - 1))} disabled={page === 0}>〈 이전</button><span aria-live="polite">{page + 1} / {pageCount}</span><button type="button" onClick={() => setPage(current => Math.min(pageCount - 1, current + 1))} disabled={page === pageCount - 1}>다음 〉</button></nav>{selectedArtwork && <div className="secret-detail-backdrop" role="presentation" onClick={() => closeOverlay ? closeOverlay() : setSelectedArtwork(null)}><section className="secret-detail lxp-secret__badge-detail" role="dialog" aria-modal="true" aria-labelledby="official-badge-title" onClick={event => event.stopPropagation()}><span className="lxp-secret__badge-art is-image is-earned" aria-hidden="true"><img src={selectedArtwork.imageUrl} alt="" /></span><span>서버에 기록된 배지</span><h2 id="official-badge-title">{selectedArtwork.name}</h2><p>{earnedBySlug.get(selectedArtwork.ruleSlug)?.description ?? '획득 기록이 서버에 저장되어 있어요.'}</p><button type="button" className="primary" onClick={() => closeOverlay ? closeOverlay() : setSelectedArtwork(null)}>배지함으로</button></section></div>}</div>;
 }
 
 export function LxpBadgeDetail({ badge, onClose }: { badge: SecretBadge; onClose: () => void }) {
@@ -1336,9 +1339,9 @@ function UnlockGoalCard() {
   </section>;
 }
 
-export function LxpSecretLandDashboard({ successCount, partyCount, roundCount, onBadges, onPlay }: Props) {
+export function LxpSecretLandDashboard({ successCount, partyCount, roundCount, onBadges, onPlay, openOverlay, closeOverlay }: Props) {
   const [rewardSnapshot, setRewardSnapshot] = useState<RewardSnapshot | null>(null);
-  const [PhaserWorld, setPhaserWorld] = useState<ComponentType<{ embedded?: boolean }> | null>(null);
+  const [PhaserWorld, setPhaserWorld] = useState<ComponentType<{ embedded?: boolean; openOverlay?: (close: () => void) => void; closeOverlay?: () => void }> | null>(null);
   const rewardDebug = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('rewardDebug') === '1';
   void partyCount;
   void onPlay;
@@ -1385,7 +1388,7 @@ export function LxpSecretLandDashboard({ successCount, partyCount, roundCount, o
     </div>
     <section className="lxp-secret__map" aria-label="피키픽 비밀나라 탐험길">
       {PhaserWorld
-        ? <PhaserWorld embedded />
+        ? <PhaserWorld embedded openOverlay={openOverlay} closeOverlay={closeOverlay} />
         : <div className="lxp-secret__map-loading" role="status">탐험길을 불러오고 있어요.</div>}
     </section>
     <div className="lxp-secret__bottom"><UnlockGoalCard /><PlayMemoryCard successCount={successCount} roundCount={roundCount} /></div>

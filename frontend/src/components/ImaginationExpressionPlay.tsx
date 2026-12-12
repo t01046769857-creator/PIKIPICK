@@ -200,8 +200,9 @@ function CreativeGallery({ artworks, onBack, onOpen }: {
   </section>;
 }
 
-export function ImaginationExpressionPlay({ onBack, onMenuStateChange }: { onBack: () => void; onMenuStateChange?: (isMenu: boolean) => void }) {
+export function ImaginationExpressionPlay({ onBack, onMenuStateChange, registerBack, onEnterStep }: { onBack: () => void; onMenuStateChange?: (isMenu: boolean) => void; registerBack?: (handler: (() => boolean) | null) => void; onEnterStep?: () => void }) {
   const [screen, setScreen] = useState<Screen>('MENU');
+  const [openedFromGallery, setOpenedFromGallery] = useState(false);
   const [artworks, setArtworks] = useState<CreativeArtwork[]>(() => readCreativeArtworks());
   const artworksRef = useRef<CreativeArtwork[]>(artworks);
   const [editingDocument, setEditingDocument] = useState<NumberPaintDocument>(() => newNumberPaintDocument());
@@ -235,12 +236,24 @@ export function ImaginationExpressionPlay({ onBack, onMenuStateChange }: { onBac
     onMenuStateChange?.(screen === 'MENU');
   }, [screen, onMenuStateChange]);
 
-  if (screen === 'NUMBER_PAINT') return <NumberPaintEditor key={editingDocument.id} initialDocument={editingDocument} initialStatus={editingStatus} onSaved={persistArtwork} onBack={returnToMenu} />;
-  if (screen === 'SCENE') return <SceneEditor key={editingScene.id} initialDocument={editingScene} initialStatus={editingStatus} onSaved={persistArtwork} onBack={returnToMenu} />;
-  if (screen === 'GALLERY') return <CreativeGallery artworks={artworks} onBack={returnToMenu} onOpen={artwork => { learningRecordingService.recordCreativeEvent('creative_activity_started', artwork.document.kind); setEditingStatus(artwork.status); if (artwork.document.kind === 'number-paint') { setEditingDocument(artwork.document); setScreen('NUMBER_PAINT'); } else { setEditingScene(artwork.document); setScreen('SCENE'); } }} />;
+  useLayoutEffect(() => {
+    registerBack?.(() => {
+      if (screen === 'MENU') return false;
+      learningRecordingService.close('EXPRESSION');
+      if (openedFromGallery && screen !== 'GALLERY') { setOpenedFromGallery(false); setScreen('GALLERY'); }
+      else { setOpenedFromGallery(false); setScreen('MENU'); }
+      return true;
+    });
+    return () => registerBack?.(null);
+  }, [screen, openedFromGallery, registerBack]);
+
+  const leaveStep = onEnterStep ? onBack : returnToMenu;
+  if (screen === 'NUMBER_PAINT') return <NumberPaintEditor key={editingDocument.id} initialDocument={editingDocument} initialStatus={editingStatus} onSaved={persistArtwork} onBack={leaveStep} />;
+  if (screen === 'SCENE') return <SceneEditor key={editingScene.id} initialDocument={editingScene} initialStatus={editingStatus} onSaved={persistArtwork} onBack={leaveStep} />;
+  if (screen === 'GALLERY') return <CreativeGallery artworks={artworks} onBack={leaveStep} onOpen={artwork => { onEnterStep?.(); setOpenedFromGallery(true); learningRecordingService.recordCreativeEvent('creative_activity_started', artwork.document.kind); setEditingStatus(artwork.status); if (artwork.document.kind === 'number-paint') { setEditingDocument(artwork.document); setScreen('NUMBER_PAINT'); } else { setEditingScene(artwork.document); setScreen('SCENE'); } }} />;
   return <section className="creative-studio creative-studio--menu" aria-label="상상 표현 놀이 선택">
     <header className="creative-studio__hero"><PikiCharacter expression="basicGreeting" size="small" className="creative-studio__hero-piki" /><div><span>오늘은 어떤 작품을 만들까요?</span><p>마음에 드는 그림을 골라 시작해요.</p></div></header>
-    <div className="creative-studio__activity-grid" role="list" aria-label="상상 표현 놀이 고르기">{activities.map(activity => <button key={activity.id} type="button" role="listitem" className="creative-activity-card is-ready" data-activity={activity.id} aria-label={`${activity.title}. ${activity.description}`} onClick={() => { learningRecordingService.recordCreativeEvent('creative_activity_started', activity.id); setEditingStatus('draft'); if (activity.id === 'number-paint') { setEditingDocument(newNumberPaintDocument()); setScreen('NUMBER_PAINT'); } else { setEditingScene(newSceneDocument(activity.id)); setScreen('SCENE'); } }}><img src={activity.image} alt="" aria-hidden="true" /></button>)}</div>
-    <div className="creative-studio__actions"><button type="button" className="primary" onClick={() => setScreen('GALLERY')}>내 작품 보기</button></div>
+    <div className="creative-studio__activity-grid" role="list" aria-label="상상 표현 놀이 고르기">{activities.map(activity => <button key={activity.id} type="button" role="listitem" className="creative-activity-card is-ready" data-activity={activity.id} aria-label={`${activity.title}. ${activity.description}`} onClick={() => { onEnterStep?.(); learningRecordingService.recordCreativeEvent('creative_activity_started', activity.id); setEditingStatus('draft'); if (activity.id === 'number-paint') { setEditingDocument(newNumberPaintDocument()); setScreen('NUMBER_PAINT'); } else { setEditingScene(newSceneDocument(activity.id)); setScreen('SCENE'); } }}><img src={activity.image} alt="" aria-hidden="true" /></button>)}</div>
+    <div className="creative-studio__actions"><button type="button" className="primary" onClick={() => { onEnterStep?.(); setScreen('GALLERY'); }}>내 작품 보기</button></div>
   </section>;
 }

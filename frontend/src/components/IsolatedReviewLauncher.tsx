@@ -32,6 +32,7 @@ export function IsolatedReviewLauncher() {
         playerId: lease.player_id,
         expiresAt: lease.expires_at,
       });
+      sessionStorage.setItem('pikipick.isolated-review-return.v1', `/__review/teacher/${profile.player_id}`);
       window.location.assign('/play/games');
     } catch {
       setError('담당 권한을 확인하지 못했어요. 교사 로그인과 아동 배정을 확인해 주세요.');

@@ -39,6 +39,7 @@ export function IsolatedReviewDashboard({ playerId }: { playerId: string }) {
         playerId: lease.player_id,
         expiresAt: lease.expires_at,
       });
+      sessionStorage.setItem('pikipick.isolated-review-return.v1', `/__review/teacher/${playerId}`);
       window.location.assign('/play/games');
     } catch {
       setBusy(false);

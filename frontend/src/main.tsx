@@ -52,8 +52,9 @@ if (import.meta.env.MODE === 'isolated') {
     const key = 'pikipick.api.player.v1';
     const testPlayer = '00000000-0000-4000-8000-000000000101';
     const existing = localStorage.getItem(key);
-    if (existing && existing !== testPlayer) isolatedProfileSafe = false;
-    else localStorage.setItem(key, testPlayer);
+    const reviewPlayers = ['20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002'];
+    if (existing && existing !== testPlayer && !reviewPlayers.includes(existing)) isolatedProfileSafe = false;
+    else if (!existing) localStorage.setItem(key, testPlayer);
   } catch { isolatedProfileSafe = false; }
 }
 createRoot(document.getElementById('root')!).render(<StrictMode>{import.meta.env.MODE === 'isolated' && <div role="status" style={{position:'fixed',top:0,left:'50%',transform:'translateX(-50%)',zIndex:99999,background:'#8b3517',color:'white',padding:'4px 14px',fontWeight:800,pointerEvents:'none'}}>격리 테스트 · 저장 기록은 임시 데이터</div>}{isolatedProfileSafe ? page : <p>테스트 전용 빈 Chrome 프로필에서 열어 주세요.</p>}</StrictMode>);

@@ -23,6 +23,7 @@ export function GameRulePractice({ onComplete }: { onComplete: () => void }) {
 
   return <div className="center-panel rule-practice">
     <button type="button" className="rule-practice-skip" onClick={onComplete} aria-label="규칙 연습 건너뛰기"><StoryIcon name="skip"/><span>건너뛰기</span></button>
+    <div className="rule-practice-current">규칙 연습</div>
     <h2>손 그림으로 규칙을 연습해 보자!</h2>
     <p>{prompts[mode]}</p>
     <div className="rule-practice-opponent">

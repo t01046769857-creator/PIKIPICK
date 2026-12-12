@@ -163,16 +163,15 @@ export class GameApiRecorder {
 
   private async sendPending() {
     // 세션·이벤트 요청을 순서대로 처리한다. 고정 UUID로 응답 유실 뒤 재시도해도 안전하다.
-    const institution = readInstitutionPlay();
     let guestPlayerId: string | undefined;
-    if (!institution) {
+    if (this.queue.some(job => !job.request.institution_play_token)) {
       const guest = await this.transport(`${this.baseUrl}/api/guest/session`, { method: 'GET', credentials: 'include' });
       if (!guest.ok) throw new Error('Guest session unavailable');
       guestPlayerId = (await guest.json() as { player_id?: string }).player_id;
       if (!guestPlayerId || !uuidPattern.test(guestPlayerId)) throw new Error('Invalid guest session');
     }
     for (const job of [...this.queue]) {
-      job.request.player_id = institution?.playerId ?? guestPlayerId!;
+      if (!job.request.institution_play_token) job.request.player_id = guestPlayerId!;
       if (!job.serverId) {
         const session = await this.post('/api/sessions', job.request);
         if (!uuidPattern.test(session.id)) throw new Error('Invalid session response');

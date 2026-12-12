@@ -59,7 +59,14 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   const [selectedSecretBadge, setSelectedSecretBadge] = useState<SecretBadge | null>(null);
   const [routeCatalog, setRouteCatalog] = useState<ApiContent[] | null>(null);
   const [routeCatalogResolved, setRouteCatalogResolved] = useState(false);
-  const navigationHistory = useRef<Pick<GameState, 'phase' | 'mode' | 'learningGameId' | 'opponent' | 'result'>[]>([]);
+  const navigationId = useRef(crypto.randomUUID());
+  const navigationDepth = useRef(0);
+  const pendingScreen = useRef(false);
+  const pendingBack = useRef(false);
+  const imaginationBack = useRef<(() => boolean) | null>(null);
+  const layerRef = useRef<string | null>(null);
+  const closeLayerRef = useRef<() => void>(() => {});
+  const childOverlayClose = useRef<(() => void) | null>(null);
   const measuredInputId = useRef(0);
   const measuredAdvanceId = useRef(0);
   const feedbackTimer = useRef<number | null>(null);
@@ -74,6 +81,40 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   useEffect(() => {
     saveRecords(state);
   }, [state.successCount, state.partyCount]);
+
+  useLayoutEffect(() => {
+    const screen = { phase: state.phase === 'RESULT' ? 'PLAYING' : state.phase, mode: state.mode,
+      learningGameId: state.learningGameId, opponent: state.opponent, result: null };
+    const entry = window.history.state?.pikipickNavigation;
+    if (!entry || entry.id !== navigationId.current || pendingScreen.current) {
+      window.history.replaceState({ ...window.history.state, pikipickNavigation: {
+        id: navigationId.current, depth: navigationDepth.current, screen,
+      } }, '', window.location.href);
+      pendingScreen.current = false;
+    }
+  }, [state.phase, state.mode, state.learningGameId, state.opponent]);
+
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => {
+      pendingBack.current = false;
+      const entry = event.state?.pikipickNavigation;
+      if (!entry || entry.id !== navigationId.current) return;
+      navigationDepth.current = entry.depth;
+      if (layerRef.current) {
+        closeLayerRef.current();
+        layerRef.current = entry.layer ?? null;
+        return;
+      }
+      layerRef.current = entry.layer ?? null;
+      setConfirmingReset(false);
+      setComingSoonActivity(null);
+      setSelectedSecretBadge(null);
+      setImaginationMenuActive(entry.screen.phase === 'IMAGINATION_EXPRESSION');
+      dispatch({ type: 'RESTORE_SCREEN', screen: entry.screen });
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   useEffect(() => {
     const needsCatalog = state.phase === 'LEARNING_PLAY' || state.phase === 'IMAGINATION_EXPRESSION';
@@ -96,7 +137,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
     const path = state.phase === 'START' ? '/play' : state.phase === 'SECRET_LAND' ? '/play/world'
       : state.phase === 'ACTIVITY_SELECT' ? '/play/games' : state.phase === 'IMAGINATION_EXPRESSION' ? '/play/imagination'
         : state.phase === 'LEARNING_PLAY' ? `/play/learning?game=${encodeURIComponent(state.learningGameId ?? 'MUK_JJI_PPA')}` : null;
-    if (path && window.location.pathname !== path) window.history.replaceState(null, '', path);
+    if (path && `${window.location.pathname}${window.location.search}` !== path) window.history.replaceState(window.history.state, '', path);
   }, [state.phase, state.learningGameId]);
 
   useEffect(() => {
@@ -154,22 +195,46 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   };
 
   const navigate = (action: GameAction) => {
-    navigationHistory.current.push({ phase: state.phase, mode: state.mode, learningGameId: state.learningGameId, opponent: state.opponent, result: state.result });
+    navigationDepth.current += 1;
+    pendingScreen.current = true;
+    layerRef.current = null;
+    window.history.pushState({ ...window.history.state, pikipickNavigation: {
+      id: navigationId.current, depth: navigationDepth.current,
+      screen: { phase: state.phase, mode: state.mode, learningGameId: state.learningGameId, opponent: state.opponent, result: null },
+    } }, '', window.location.href);
     setConfirmingReset(false);
     setComingSoonActivity(null);
     setSelectedSecretBadge(null);
     setImaginationMenuActive(action.type === 'OPEN_IMAGINATION_EXPRESSION');
     dispatch(action);
   };
+  const pushLayer = (layer: string) => {
+    navigationDepth.current += 1;
+    layerRef.current = layer;
+    window.history.pushState({ ...window.history.state, pikipickNavigation: {
+      ...window.history.state.pikipickNavigation, depth: navigationDepth.current, layer,
+    } }, '', window.location.href);
+  };
+  closeLayerRef.current = () => {
+    if (layerRef.current === 'imagination') imaginationBack.current?.();
+    else if (layerRef.current === 'child-overlay') { childOverlayClose.current?.(); childOverlayClose.current = null; }
+    else { setSelectedSecretBadge(null); setComingSoonActivity(null); setConfirmingReset(false); }
+  };
   const goBack = () => {
+    if (pendingBack.current) return;
+    if (layerRef.current) { pendingBack.current = true; window.history.back(); return; }
     if (selectedSecretBadge) { setSelectedSecretBadge(null); return; }
     if (comingSoonActivity) { setComingSoonActivity(null); return; }
     if (confirmingReset) { setConfirmingReset(false); return; }
+    if (state.phase === 'IMAGINATION_EXPRESSION' && imaginationBack.current?.()) return;
     setConfirmingReset(false);
     setImaginationMenuActive(false);
-    const screen = navigationHistory.current.pop();
-    if (screen) dispatch({ type: 'RESTORE_SCREEN', screen });
-    else dispatch({ type: 'RESTART' });
+    if (navigationDepth.current > 0) { pendingBack.current = true; window.history.back(); }
+    else if (import.meta.env.MODE === 'isolated' && state.phase === 'ACTIVITY_SELECT') {
+      const previous = sessionStorage.getItem('pikipick.isolated-review-return.v1');
+      if (previous && /^\/__review\/teacher\/[0-9a-f-]{36}$/i.test(previous)) window.location.assign(previous);
+      else dispatch({ type: 'RESTART' });
+    } else dispatch({ type: 'RESTART' });
   };
   const navigation = <StoryNavigation soundEnabled={soundEnabled} onSound={() => {
     if (soundEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -224,7 +289,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
       {state.phase === 'RECORDS' && <div className="story-records">
         <StoryIcon name="stars"/><h2>내 별</h2>
         <dl><div><dt>모은 별</dt><dd>{state.successCount}</dd></div><div><dt>별 파티</dt><dd>{state.partyCount}</dd></div></dl>
-        <button type="button" className="secondary-action" onClick={() => setConfirmingReset(true)}>기록 설정</button>
+        <button type="button" className="secondary-action" onClick={() => { pushLayer('modal'); setConfirmingReset(true); }}>기록 설정</button>
       </div>}
       {state.phase === 'MODE_SELECT' && <div className="center-panel">
         <PikiCharacter expression="curious" size="medium" />
@@ -240,6 +305,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
 
       {state.phase === 'ACTIVITY_SELECT' && <ActivitySelection onSelect={activity => {
         if (activity.status !== 'READY') {
+          pushLayer('modal');
           setComingSoonActivity(activity);
           return;
         }
@@ -252,7 +318,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
         else setComingSoonActivity(activity);
       }} />}
 
-      {state.phase === 'IMAGINATION_EXPRESSION' && <ImaginationExpressionPlay onBack={goBack} onMenuStateChange={setImaginationMenuActive} />}
+      {state.phase === 'IMAGINATION_EXPRESSION' && <ImaginationExpressionPlay onBack={goBack} onMenuStateChange={setImaginationMenuActive} onEnterStep={() => pushLayer('imagination')} registerBack={handler => { imaginationBack.current = handler; }} />}
 
       {state.phase === 'LEARNING_PLAY' && <LearningGames gameId={learningGameId} onBack={goBack} />}
 
@@ -260,6 +326,8 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
         successCount={state.successCount}
         partyCount={state.partyCount}
         roundCount={state.roundId}
+        openOverlay={close => { childOverlayClose.current = close; pushLayer('child-overlay'); }}
+        closeOverlay={goBack}
         onBack={goBack}
         onBadges={() => navigate({ type: 'NAVIGATE', phase: 'BADGE_COLLECTION' })}
         onPlay={() => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })}
@@ -267,7 +335,9 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
 
       {state.phase === 'BADGE_COLLECTION' && <LxpBadgeCollection
         successCount={state.successCount}
-        onSelect={setSelectedSecretBadge}
+        openOverlay={close => { childOverlayClose.current = close; pushLayer('child-overlay'); }}
+        closeOverlay={goBack}
+        onSelect={badge => { pushLayer('modal'); setSelectedSecretBadge(badge); }}
         onPlay={() => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })}
       />}
 
@@ -296,11 +366,11 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
         </div>
       </div>}
     </section>
-    {comingSoonActivity && <ComingSoonNotice activity={comingSoonActivity} onClose={() => setComingSoonActivity(null)} />}
-    {selectedSecretBadge && <LxpBadgeDetail badge={selectedSecretBadge} onClose={() => setSelectedSecretBadge(null)} />}
+    {comingSoonActivity && <ComingSoonNotice activity={comingSoonActivity} onClose={goBack} />}
+    {selectedSecretBadge && <LxpBadgeDetail badge={selectedSecretBadge} onClose={goBack} />}
     {confirmingReset && <div className="record-confirm" role="alertdialog" aria-modal="true" aria-label="기록 초기화 확인">
       <p>별과 성공 기록을 모두 지울까요?</p>
-      <div><button type="button" className="secondary-action" onClick={() => setConfirmingReset(false)}>취소</button><button type="button" className="primary" onClick={clearRecords}>기록 지우기</button></div>
+      <div><button type="button" className="secondary-action" onClick={goBack}>취소</button><button type="button" className="primary" onClick={() => { clearRecords(); if (layerRef.current) window.history.back(); }}>기록 지우기</button></div>
     </div>}
   </main>;
 }

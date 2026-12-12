@@ -29,6 +29,21 @@ beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 afterEach(() => vi.restoreAllMocks());
 
 describe('optional API recording', () => {
+  it('retains the assigned child for an institution request after the handoff is cleared', async () => {
+    const local = storage();
+    const child = '20000000-0000-4000-8000-000000000002';
+    local.setItem(outboxKey, JSON.stringify([{ request: {
+      activity_slug: 'rock-paper-scissors', activity_version: '1.0.0', client_session_id: serverId,
+      player_id: child, session_token: 'a'.repeat(64), institution_play_token: 'b'.repeat(40), mode: 'WIN',
+    }, nextSequence: 1, closed: true, events: [] }]));
+    const transport = successTransport();
+    const recorder = new GameApiRecorder('http://localhost:8000', local, transport);
+    await recorder.flush();
+    expect(transport.mock.calls.some(([url]) => url.endsWith('/api/guest/session'))).toBe(false);
+    const posted = JSON.parse(transport.mock.calls.find(([url]) => url.endsWith('/api/sessions'))![1].body as string);
+    expect(posted.player_id).toBe(child);
+    expect(recorder.status).toBe('synced');
+  });
   it.each(['WIN', 'LOSE', 'DRAW'] as const)('records %s results once without changing game or local rewards', async mode => {
     const local = storage();
     local.setItem('pikipick.records.v1', '{"successCount":8,"partyCount":1}');

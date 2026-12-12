@@ -2810,7 +2810,7 @@ class SproutHillScene extends Phaser.Scene {
   }
 }
 
-export function SecretLandPhaserScene({ embedded = false }: { embedded?: boolean }) {
+export function SecretLandPhaserScene({ embedded = false, openOverlay, closeOverlay }: { embedded?: boolean; openOverlay?: (close: () => void) => void; closeOverlay?: () => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Phaser.Game | null>(null);
   const query = new URLSearchParams(window.location.search);
@@ -2849,11 +2849,18 @@ export function SecretLandPhaserScene({ embedded = false }: { embedded?: boolean
   const [initialRewards, setInitialRewards] = useState<RewardSnapshot | null>(null);
   const [initialRewardsReady, setInitialRewardsReady] = useState(!embeddedMode || devWalkTestMode);
   const [lockedThemeNotice, setLockedThemeNotice] = useState<LockedThemeNotice | null>(null);
+  const lockNoticeOpen = useRef(false);
+  const overlayCallbacks = useRef({ openOverlay, closeOverlay });
+  overlayCallbacks.current = { openOverlay, closeOverlay };
   const [unlockedThemeNotice, setUnlockedThemeNotice] = useState<UnlockedThemeNotice | null>(null);
 
   useEffect(() => {
     let unlockTimer = 0;
     const handleLockedAttempt = (event: Event) => {
+      if (!lockNoticeOpen.current) {
+        lockNoticeOpen.current = true;
+        overlayCallbacks.current.openOverlay?.(() => { lockNoticeOpen.current = false; setLockedThemeNotice(null); });
+      }
       setLockedThemeNotice((event as CustomEvent<LockedThemeNotice>).detail);
     };
     const handleThemeUnlocked = (event: Event) => {
@@ -3019,7 +3026,7 @@ export function SecretLandPhaserScene({ embedded = false }: { embedded?: boolean
       <span>{lockedThemeNotice.ruleActive && lockedThemeNotice.requiredBadgeCount !== null
         ? `배지 ${lockedThemeNotice.earnedBadgeCount} / ${lockedThemeNotice.requiredBadgeCount}개를 모으면 열려요.`
         : '아직 열리지 않은 탐험지예요. 배지를 모아 조건을 확인해 보세요.'}</span>
-      <button type="button" onClick={() => setLockedThemeNotice(null)}>닫기</button>
+      <button type="button" onClick={() => { if (overlayCallbacks.current.closeOverlay) overlayCallbacks.current.closeOverlay(); else { lockNoticeOpen.current = false; setLockedThemeNotice(null); } }}>닫기</button>
     </div>}
     {showCameraMetrics && <output className="secret-land-phaser__camera-metrics">{cameraMetrics}</output>}
     {embeddedMode && !initialRewardsReady && <div className="secret-land-phaser__loading" role="status">탐험길을 준비하고 있어요.</div>}

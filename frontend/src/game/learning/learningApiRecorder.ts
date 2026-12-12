@@ -69,11 +69,13 @@ export type CreativeActivityEventId =
 export interface LearningAnswerRecord {
   problemId: string;
   level: number;
+  roundIndex: number;
+  attemptIndex: number;
   ruleId: string;
   correct: boolean;
   usedHint: boolean;
   touchEvents: number;
-  selectedAnswer: string | number;
+  selectedAnswer: string | number | string[];
 }
 
 interface ApiEvent {
@@ -265,12 +267,13 @@ function createEvent(
   };
 
   if (eventType === 'round_result' && answer) {
-    event.round_index = sequence;
+    event.round_index = answer.roundIndex;
     event.success = answer.correct;
 
     event.details = {
       problem_id: answer.problemId,
       level: answer.level,
+      attempt_index: answer.attemptIndex,
       rule_id: answer.ruleId,
       used_hint: answer.usedHint,
       touch_events: answer.touchEvents,
@@ -410,6 +413,10 @@ class LearningRecordingService {
       !answer.ruleId ||
       !Number.isInteger(answer.level) ||
       answer.level < 1 ||
+      !Number.isInteger(answer.roundIndex) ||
+      answer.roundIndex < 1 ||
+      !Number.isInteger(answer.attemptIndex) ||
+      answer.attemptIndex < 1 ||
       typeof answer.correct !== 'boolean' ||
       typeof answer.usedHint !== 'boolean' ||
       !Number.isInteger(answer.touchEvents) ||
@@ -425,11 +432,13 @@ class LearningRecordingService {
     const job = this.getOrCreateJob(gameId);
     if (!job) return;
 
-    // 같은 세션에서 대기 중인 동일 문제의 중복 전송 방지
+    // 같은 세션에서 대기 중인 동일 문제·동일 시도의 중복 전송 방지.
+    // 오답 재도전은 같은 problemId를 사용하지만 attemptIndex가 달라야 한다.
     const duplicate = job.events.some(
       event =>
         event.event_type === 'round_result' &&
-        event.details.problem_id === answer.problemId,
+        event.details.problem_id === answer.problemId &&
+        event.details.attempt_index === answer.attemptIndex,
     );
 
     if (duplicate) {

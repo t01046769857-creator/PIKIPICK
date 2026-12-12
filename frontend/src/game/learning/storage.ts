@@ -105,7 +105,8 @@ export function updateLearningProgress(
   };
   return {
     ...progress,
-    currentProblemIndex: progress.currentProblemIndex + 1,
+    // 오답은 같은 문제를 다시 풀 수 있어야 한다. 성공한 문제만 다음 문제로 이동한다.
+    currentProblemIndex: progress.currentProblemIndex + (event.correct ? 1 : 0),
     attempts: progress.attempts + 1,
     correct: progress.correct + (event.correct ? 1 : 0),
     hintsUsed: progress.hintsUsed + (event.usedHint ? 1 : 0),

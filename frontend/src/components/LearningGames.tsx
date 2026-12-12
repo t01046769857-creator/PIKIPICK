@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { learningRecordingService } from '../game/learning/learningApiRecorder';
 import { PikiHand } from './PikiHand';
 import { PikiCharacter } from './PikiCharacter';
@@ -8,7 +8,7 @@ import type { LearningGameId, LearningLevelConfig, LearningProgress } from '../g
 import { createMukProblem, correctMukChoice, gestureName, judgeMukProblem, mukLevels, type MukProblem } from '../game/learning/mukJjiPpa';
 import { createCountingProblem, countingLevels, isCountingAnswer, type CountingProblem } from '../game/learning/counting';
 import { createNumberProblem, isNumberAnswer, numberLevels, type NumberProblem } from '../game/learning/numbers';
-import { createPatternProblem, isPatternAnswer, patternLevels, type PatternProblem, type PatternSymbol } from '../game/learning/patterns';
+import { createPatternProblem, isPatternAnswer, patternLevels, patternTokenLabel, patternTokenParts, type PatternProblem, type PatternToken } from '../game/learning/patterns';
 import './LearningGames.css';
 
 interface LearningGamesProps { gameId: LearningGameId; onBack: () => void; }
@@ -23,7 +23,6 @@ const gameTitles: Record<LearningGameId, { title: string; subtitle: string; leve
 
 const gestures: readonly Gesture[] = ['ROCK', 'SCISSORS', 'PAPER'];
 const gestureLabels: Record<Gesture, string> = { ROCK: '바위', SCISSORS: '가위', PAPER: '보' };
-const patternLabels: Record<PatternSymbol, string> = { '●': '동그라미', '■': '네모', '▲': '세모', '★': '별' };
 
 function problemFor(gameId: LearningGameId, level: number, index: number): LearningProblem {
   if (gameId === 'MUK_JJI_PPA') return createMukProblem(level, index);
@@ -54,11 +53,12 @@ function LearningFeedback({ message, correct, onNext, nextLevelAvailable, onNext
 
 function MukGame({ problem, onAnswer, hint }: { problem: MukProblem; onAnswer: (choice: Gesture) => void; hint: boolean }) {
   const answer = correctMukChoice(problem);
+  const sameHandWins = (problem.phase === 'MATCH' || problem.phase === 'DUEL') && problem.attacker === 'CHILD';
   return <div className="learning-question learning-question--muk">
     <div className="learning-character-row"><span className="learning-character-bubble">피키가 낸 손: <strong>{gestureName(problem.opponent)}</strong></span><PikiHand gesture={problem.opponent} decorative /></div>
-    <p className="learning-question__prompt">{problem.phase === 'MATCH' || problem.phase === 'DUEL' ? '같은 손을 내면 누가 이길까요?' : '피키의 손을 보고 이기는 손을 찾아요.'}</p>
+    <p className="learning-question__prompt">{sameHandWins ? '내가 공격할 때 같은 손을 내면 이겨요.' : problem.phase === 'MATCH' || problem.phase === 'DUEL' ? '피키가 공격할 때는 피키의 손을 이겨 공격권을 가져와요.' : '피키의 손을 보고 이기는 손을 찾아요.'}</p>
     <p className="learning-attack-note">{problem.phase === 'RPS' ? '먼저 이기는 손부터 알아봐요.' : `공격권: ${problem.attacker === 'CHILD' ? '나' : '피키'}`}</p>
-    {hint && <p className="learning-hint">힌트: {problem.phase === 'MATCH' || problem.phase === 'DUEL' ? `피키와 같은 ${gestureName(problem.opponent)}을(를) 골라요.` : `${gestureName(answer)}이(가) ${gestureName(problem.opponent)}을(를) 이겨요.`}</p>}
+    {hint && <p className="learning-hint">힌트: {sameHandWins ? `피키와 같은 ${gestureName(problem.opponent)}을(를) 골라요.` : `${gestureName(answer)}이(가) ${gestureName(problem.opponent)}을(를) 이겨요.`}</p>}
     <div className="learning-choice-grid learning-choice-grid--gestures">
       {gestures.map(gesture => <button key={gesture} type="button" className="learning-choice learning-choice--gesture" onClick={() => onAnswer(gesture)}><PikiHand gesture={gesture} decorative /><strong>{gestureLabels[gesture]}</strong></button>)}
     </div>
@@ -92,12 +92,30 @@ function NumberGame({ problem, onAnswer, hint }: { problem: NumberProblem; onAns
   </div>;
 }
 
-function PatternGame({ problem, onAnswer, hint }: { problem: PatternProblem; onAnswer: (value: PatternSymbol) => void; hint: boolean }) {
+function PatternGame({ problem, onAnswer, hint }: { problem: PatternProblem; onAnswer: (value: PatternToken | PatternToken[]) => void; hint: boolean }) {
+  const [selectedAnswers, setSelectedAnswers] = useState<PatternToken[]>([]);
+  let blankIndex = 0;
+  const colorValues = { coral: '#e88978', sky: '#6fa8cf', leaf: '#72ad82' } as const;
   return <div className="learning-question learning-question--pattern">
-    <p className="learning-question__prompt">그림의 약속을 보고 빈칸을 채워요.</p>
-    <div className="pattern-sequence" aria-label="패턴 순서">{problem.sequence.map((symbol, index) => <span key={`${symbol}-${index}`} className={symbol === '★' ? 'is-blank' : ''}>{symbol === '★' ? '?' : symbol}</span>)}</div>
+    <p className="learning-question__prompt">{problem.blankCount > 1 ? `${problem.blankCount}개의 빈칸을 차례로 채워요.` : '그림의 약속을 보고 빈칸을 채워요.'}</p>
+    <div className="pattern-sequence" aria-label="패턴 순서">{problem.sequence.map((token, index) => {
+      if (token === null) {
+        const selected = selectedAnswers[blankIndex++];
+        const parts = selected ? patternTokenParts(selected) : null;
+        return <span key={`blank-${index}`} className="is-blank" style={parts?.color ? { color: colorValues[parts.color] } : undefined}>{parts?.shape ?? '?'}</span>;
+      }
+      const parts = patternTokenParts(token);
+      return <span key={`${token}-${index}`} style={parts.color ? { color: colorValues[parts.color] } : undefined}>{parts.shape}</span>;
+    })}</div>
     {hint && <p className="learning-hint">힌트: 앞에서부터 같은 순서가 반복되는지 찾아봐요.</p>}
-    <div className="learning-choice-grid learning-choice-grid--pattern">{problem.options.map(symbol => <button key={symbol} type="button" className="learning-choice learning-choice--pattern" onClick={() => onAnswer(symbol)} aria-label={patternLabels[symbol]}>{symbol}</button>)}</div>
+    <div className="learning-choice-grid learning-choice-grid--pattern">{problem.options.map(token => { const parts = patternTokenParts(token); return <button key={token} type="button" className="learning-choice learning-choice--pattern" onClick={() => {
+      if (problem.blankCount === 1) onAnswer(token);
+      else {
+        const next = [...selectedAnswers, token];
+        if (next.length >= problem.blankCount) onAnswer(next);
+        else setSelectedAnswers(next);
+      }
+    }} aria-label={patternTokenLabel(token)} style={parts.color ? { color: colorValues[parts.color] } : undefined}>{parts.shape}</button>; })}</div>
   </div>;
 }
 
@@ -110,11 +128,15 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
   const [hint, setHint] = useState(false);
   const [touchEvents, setTouchEvents] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const answerLock = useRef(false);
+  const problemAttemptIndex = useRef(0);
 
   useEffect(() => {
     const next = readLearningProgress(gameId);
     setProgress(next);
     setProblem(problemFor(gameId, next.currentLevel, next.currentProblemIndex));
+    answerLock.current = false;
+    problemAttemptIndex.current = 0;
     saveLearningProgress(next);
   }, [gameId]);
 
@@ -134,9 +156,11 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
   const recordAnswer = (
     correct: boolean,
     message: string,
-    selectedAnswer: string | number,
+    selectedAnswer: string | number | string[],
   ) => {
-    if (feedback) return;
+    if (feedback || answerLock.current) return;
+    answerLock.current = true;
+    problemAttemptIndex.current += 1;
     const next = updateLearningProgress(progress, {
       ruleId: problem.ruleId,
       correct,
@@ -150,6 +174,8 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
     learningRecordingService.record(gameId, {
       problemId: problem.id,
       level: problem.level,
+      roundIndex: progress.currentProblemIndex + 1,
+      attemptIndex: problemAttemptIndex.current,
       ruleId: problem.ruleId,
       correct,
       usedHint: hint,
@@ -169,15 +195,19 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
     const number = problem as NumberProblem;
     recordAnswer(isNumberAnswer(number, value), `정답은 ${number.answer}이에요. 숫자와 그림을 함께 봤어요.`, value);
   };
-  const answerPattern = (value: PatternSymbol) => {
+  const answerPattern = (value: PatternToken | PatternToken[]) => {
     const pattern = problem as PatternProblem;
-    recordAnswer(isPatternAnswer(pattern, value), `다음 그림은 ${patternLabels[pattern.answer]}이에요.`, value);
+    const answerLabel = pattern.answers.map(patternTokenLabel).join(' → ');
+    recordAnswer(isPatternAnswer(pattern, value), `다음 그림은 ${answerLabel}이에요.`, value);
   };
 
   const nextProblem = () => {
-    setProblem(problemFor(gameId, progress.currentLevel, progress.currentProblemIndex));
+    const nextProblemValue = problemFor(gameId, progress.currentLevel, progress.currentProblemIndex);
+    if (nextProblemValue.id !== problem.id) problemAttemptIndex.current = 0;
+    setProblem(nextProblemValue);
     setSelectedItems(new Set());
     setFeedback(null);
+    answerLock.current = false;
     setHint(false);
     setTouchEvents(0);
   };
@@ -188,6 +218,8 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
     setProblem(problemFor(gameId, next.currentLevel, next.currentProblemIndex));
     setSelectedItems(new Set());
     setFeedback(null);
+    answerLock.current = false;
+    problemAttemptIndex.current = 0;
     setHint(false);
     setTouchEvents(0);
   };
@@ -212,7 +244,7 @@ export function LearningGames({ gameId, onBack }: LearningGamesProps) {
     {!feedback && gameId === 'MUK_JJI_PPA' && <MukGame problem={problem as MukProblem} onAnswer={answerMuk} hint={hint} />}
     {!feedback && gameId === 'COUNTING' && <CountingGame problem={problem as CountingProblem} selected={selectedItems} onToggle={selectItem} onAnswer={answerCounting} hint={hint} />}
     {!feedback && gameId === 'NUMBER' && <NumberGame problem={problem as NumberProblem} onAnswer={answerNumber} hint={hint} />}
-    {!feedback && gameId === 'PATTERN' && <PatternGame problem={problem as PatternProblem} onAnswer={answerPattern} hint={hint} />}
+    {!feedback && gameId === 'PATTERN' && <PatternGame key={problem.id} problem={problem as PatternProblem} onAnswer={answerPattern} hint={hint} />}
     {feedback && <LearningFeedback message={feedback.message} correct={feedback.correct} onNext={nextProblem} nextLevelAvailable={nextLevelAvailable} onNextLevel={() => selectLevel(progress.currentLevel + 1)} />}
     <div className="learning-games__footer"><button type="button" className="secondary-action" onClick={onBack}>놀이 고르기로</button></div>
   </section>;

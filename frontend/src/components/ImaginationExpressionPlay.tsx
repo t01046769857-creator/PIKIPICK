@@ -100,16 +100,22 @@ function NumberPaintCanvas({ document, color, interactive, animated, mode = 'num
       onPointerUp={() => { painting.current = false; lastPoint.current = null; onGestureEnd?.(); }}
       onPointerCancel={() => { painting.current = false; lastPoint.current = null; onGestureEnd?.(); }}
     >
-      {document.cells.map(cell => <button
-        key={cell.id} type="button" className={`number-paint__cell ${cell.color ? 'is-painted' : ''}`}
-        style={{ backgroundColor: cell.color ?? '#fffdf7' }}
-        onKeyDown={event => {
-          if (!interactive || (event.key !== 'Enter' && event.key !== ' ')) return;
-          event.preventDefault();
-          onGestureStart?.(); onPaint?.([{ column: cell.column, row: cell.row }]); onGestureEnd?.();
-        }}
-        aria-label={`${cell.targetNumber}번 칸${cell.color ? ', 색칠됨' : ''}`} tabIndex={interactive ? 0 : -1}
-      >{!cell.color && <span>{mode === 'free' ? '' : mode === 'number' ? cell.targetNumber : equationChoices[cell.targetNumber + 4][(cell.row * document.columns + cell.column) % 4]}</span>}</button>)}
+      {document.cells.map(cell => {
+        const className = `number-paint__cell ${cell.color ? 'is-painted' : ''}`;
+        const style = { backgroundColor: cell.color ?? '#fffdf7' };
+        const label = `${cell.targetNumber}번 칸${cell.color ? ', 색칠됨' : ''}`;
+        const content = !cell.color && <span>{mode === 'free' ? '' : mode === 'number' ? cell.targetNumber : equationChoices[cell.targetNumber + 4][(cell.row * document.columns + cell.column) % 4]}</span>;
+        if (!interactive) return <span key={cell.id} className={className} style={style} role="gridcell" aria-label={label}>{content}</span>;
+        return <button
+          key={cell.id} type="button" className={className} style={style}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            onGestureStart?.(); onPaint?.([{ column: cell.column, row: cell.row }]); onGestureEnd?.();
+          }}
+          aria-label={label}
+        >{content}</button>;
+      })}
     </div>
     <div className="number-paint__scene" aria-hidden="true"><i className="number-paint__tail" /><i className="number-paint__cloud number-paint__cloud--left" /><i className="number-paint__cloud number-paint__cloud--right" /></div>
     {interactive && <span className="number-paint__brush" style={{ backgroundColor: color }} aria-hidden="true" />}

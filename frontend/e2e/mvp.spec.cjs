@@ -123,6 +123,68 @@ for (const [id, title, slug] of [
   });
 }
 
+test('learning rules: every level and retry attempt are recorded', async ({ page }) => {
+  test.setTimeout(180000);
+  const games = [
+    ['MUK_JJI_PPA', 'muk-jji-ppa'],
+    ['FINGER_COUNT', 'finger-count'],
+    ['NUMBER', 'number-play'],
+    ['PATTERN', 'pattern-order'],
+  ];
+
+  for (const [activityId, slug] of games) {
+    await page.goto('/play/games');
+    await page.locator(`.activity-card[data-activity-id="${activityId}"]`).click();
+    const levels = page.locator('.learning-level-picker button');
+    const levelCount = await levels.count();
+
+    for (let levelIndex = 0; levelIndex < levelCount; levelIndex += 1) {
+      await levels.nth(levelIndex).click();
+      if (activityId === 'PATTERN') {
+        const choices = page.locator('.learning-choice--pattern');
+        await choices.nth(0).click();
+        if (levelIndex === levelCount - 1) await choices.nth(1).click();
+      } else if (activityId === 'MUK_JJI_PPA') {
+        await page.locator('.learning-choice--gesture').first().click();
+      } else {
+        await page.locator('.learning-number-options .learning-choice').first().click();
+      }
+      await expect(page.locator('.learning-feedback')).toBeVisible();
+      await page.locator('.learning-feedback button.primary').click();
+    }
+
+    await page.locator('.learning-games__footer .secondary-action').click();
+    await page.waitForTimeout(500);
+  }
+
+  await page.goto('/play/games');
+  await page.locator('.activity-card[data-activity-id="NUMBER"]').click();
+  await page.locator('.learning-level-picker button').first().click();
+  const parts = await page.locator('.number-equation strong').allTextContents();
+  const correct = Number(parts[0]) + 1;
+  const wrong = await page.locator('.learning-number-options .learning-choice').evaluateAll((buttons, expected) => {
+    const values = buttons.map(button => Number(button.textContent));
+    return values.find(value => value !== expected);
+  }, correct);
+  await page.locator('.learning-number-options .learning-choice').filter({ hasText: String(wrong) }).click();
+  await expect(page.locator('.learning-feedback.is-retry')).toBeVisible();
+  await page.locator('.learning-feedback button.primary').click();
+  await page.locator('.learning-number-options .learning-choice').filter({ hasText: String(correct) }).click();
+  await expect(page.locator('.learning-feedback.is-correct')).toBeVisible();
+  await expect.poll(async () => (await snapshot()).sessions.some(item =>
+    item.activity === 'number-play' && item.events.some(event => event.type === 'round_result' && event.details.attempt_index === 2)), { timeout: 15000 }).toBeTruthy();
+
+  const data = await snapshot();
+  const session = data.sessions.find(item => item.activity === 'number-play' && item.events.some(event => event.details.attempt_index === 2));
+  const rounds = session.events.filter(event => event.type === 'round_result');
+  expect(rounds.length).toBeGreaterThanOrEqual(2);
+  expect(rounds.at(-2).round).toBe(rounds.at(-1).round);
+  expect(rounds.at(-2).details.attempt_index).toBe(1);
+  expect(rounds.at(-1).details.attempt_index).toBe(2);
+  expect(rounds.at(-2).success).toBe(false);
+  expect(rounds.at(-1).success).toBe(true);
+});
+
 for (const [id, title] of [
   ['number-paint', '알록달록 숫자 그림'], ['shape-invention', '모양으로 상상하기'],
   ['mirror-drawing', '거울 속 마법 그림'], ['pattern-workshop', '반짝반짝 패턴 공방'],

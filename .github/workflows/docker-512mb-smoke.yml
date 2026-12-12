@@ -2,11 +2,6 @@ name: Docker 512 MB smoke
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - fix/mvp-stabilization
-    paths:
-      - .github/workflows/docker-512mb-smoke.yml
 
 permissions:
   contents: read

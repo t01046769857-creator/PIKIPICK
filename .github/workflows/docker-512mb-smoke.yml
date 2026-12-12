@@ -1,0 +1,83 @@
+name: Docker 512 MB smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-512mb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build --pull --tag pikipick:smoke .
+
+      - name: Run with a 512 MB memory limit and smoke test
+        shell: bash
+        run: |
+          docker run --detach --rm \
+            --name pikipick-smoke \
+            --memory=512m \
+            --memory-swap=512m \
+            --pids-limit=128 \
+            --publish 127.0.0.1:10000:10000 \
+            --env PORT=10000 \
+            pikipick:smoke
+          trap 'docker rm --force pikipick-smoke >/dev/null 2>&1 || true' EXIT
+
+          python3 - <<'PY'
+          import json
+          import time
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          base = "http://127.0.0.1:10000"
+          for attempt in range(45):
+              try:
+                  with urlopen(base + "/health", timeout=2) as response:
+                      assert response.status == 200
+                      assert json.load(response)["status"] == "ok"
+                  break
+              except Exception:
+                  if attempt == 44:
+                      raise
+                  time.sleep(2)
+
+          with urlopen(base + "/play/world", timeout=5) as response:
+              assert response.status == 200
+              assert "text/html" in response.headers.get("Content-Type", "")
+
+          with urlopen(base + "/api/rag/health", timeout=5) as response:
+              health = json.load(response)
+              assert health["indexed"] is False
+
+          request = Request(base + "/api/rag/search", data=b'{"query":"curriculum","limit":1}',
+                            headers={"Content-Type": "application/json"}, method="POST")
+          try:
+              urlopen(request, timeout=5)
+              raise AssertionError("search without an index unexpectedly succeeded")
+          except HTTPError as error:
+              payload = json.load(error)
+              assert error.code == 404
+              assert payload["code"] == "rag_not_indexed"
+
+          request = Request(base + "/api/not-a-route", method="GET")
+          try:
+              urlopen(request, timeout=5)
+              raise AssertionError("unknown API route unexpectedly succeeded")
+          except HTTPError as error:
+              assert error.code == 404
+              assert "application/json" in error.headers.get("Content-Type", "")
+          PY
+
+          test "$(docker inspect --format '{{.HostConfig.Memory}}' pikipick-smoke)" = 536870912
+          docker stats --no-stream --format 'container memory sample: {{.MemUsage}}' pikipick-smoke

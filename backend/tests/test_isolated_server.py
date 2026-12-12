@@ -18,7 +18,7 @@ class IsolatedServerTests(unittest.TestCase):
         with TestClient(app) as client:
             identity = client.get('/__isolated_identity').json()
             self.assertEqual(identity['profile'], 'production')
-            guest = client.get('/api/guest/session', headers={'Origin': 'http://localhost:5173'})
+            guest = client.get('/api/guest/session', headers={'Origin': 'http://localhost:5181'})
             self.assertEqual(guest.status_code, 200)
             self.assertEqual(guest.json()['environment'], 'HOME_GUEST')
             set_cookie = guest.headers['set-cookie']
@@ -95,6 +95,27 @@ class IsolatedServerTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "in-memory SQLite"):
                     create_engine(target).connect()
         app.state.database.close()
+
+    def test_external_book_key_is_passed_only_when_explicitly_enabled(self):
+        with patch.dict(os.environ, {"DATA4LIBRARY_API_KEY": "isolated-test-key"}):
+            default_app = build_app()
+            self.assertEqual(default_app.state.books.gateway.settings.data4library_api_key, "")
+            enabled_app = build_app(external_books=True)
+            self.assertEqual(enabled_app.state.books.gateway.settings.data4library_api_key, "isolated-test-key")
+            default_app.state.database.close()
+            with TestClient(enabled_app) as client:
+                self.assertTrue(client.get('/__isolated_identity').json()['external_books'])
+
+    def test_local_rag_search_is_explicitly_enabled_and_indexing_stays_disabled(self):
+        app = build_app(local_rag=True)
+        with TestClient(app) as client:
+            self.assertTrue(client.get('/__isolated_identity').json()['local_rag'])
+            health = client.get('/api/rag/health')
+            self.assertEqual(health.status_code, 200)
+            result = client.post('/api/rag/search', json={'query': '누리과정 놀이', 'limit': 1})
+            self.assertIn(result.status_code, {200, 404})
+            self.assertNotEqual(result.status_code, 403)
+            self.assertEqual(client.post('/api/rag/index').status_code, 403)
 
     def test_expression_slug_and_policy_are_separate(self):
         app = build_app()

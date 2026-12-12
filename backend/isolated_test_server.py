@@ -29,7 +29,8 @@ class SerializeSQLiteRequests:
             await self.app(scope, receive, send)
 
 
-def build_app(reward_scenario=False, production_profile=False, teacher_scenario=False):
+def build_app(reward_scenario=False, production_profile=False, teacher_scenario=False,
+              external_books=False, local_rag=False):
     requested = os.environ.get("PIKIPICK_TEST_DATABASE_URL", "sqlite://")
     if requested != "sqlite://":
         raise RuntimeError("Unexpected test database target; only sqlite:// is allowed")
@@ -69,7 +70,9 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
     runtime_settings = settings.Settings(
         profile="production" if production_profile else "development",
         guest_auth_secret="isolated-production-profile-secret-0123456789",
-        cors_origins=('http://localhost:5182', 'http://localhost:5173', 'http://127.0.0.1:5173'),
+        data4library_api_key=os.environ.get("DATA4LIBRARY_API_KEY", "") if external_books else "",
+        cors_origins=('http://localhost:5181', 'http://127.0.0.1:5181',
+                      'http://localhost:5182', 'http://localhost:5173', 'http://127.0.0.1:5173'),
     )
     database = Database(settings=runtime_settings, engine=engine)
     app = create_app(database)
@@ -80,7 +83,8 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
             raise RuntimeError('Isolation target changed')
         return {'mode': 'isolated-memory-v1', 'database': 'sqlite-memory',
                 'reward_scenario': reward_scenario,
-                'teacher_scenario': teacher_scenario,
+                'teacher_scenario': teacher_scenario, 'external_books': external_books,
+                'local_rag': local_rag,
                 'profile': 'production' if production_profile else 'development'}
 
     @app.post('/api/__isolated/teacher-fixture')
@@ -164,8 +168,12 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
 
     @app.middleware("http")
     async def local_test_only(request, call_next):
-        # Avoid external RAG/book providers from this test entry point.
-        if request.url.path.startswith(("/api/books", "/api/rag")):
+        # Optional local review integrations are read-only; keep indexing blocked.
+        path = request.url.path
+        if path.startswith("/api/books") and not external_books:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=403, content={"detail": "disabled in isolated test"})
+        if path.startswith("/api/rag") and (not local_rag or path == "/api/rag/index"):
             from fastapi.responses import JSONResponse
             return JSONResponse(status_code=403, content={"detail": "disabled in isolated test"})
         return await call_next(request)
@@ -177,6 +185,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reward-scenario", action="store_true", help="activate synthetic policy fixture only")
     parser.add_argument("--teacher-scenario", action="store_true", help="enable disposable teacher relationship fixture")
+    parser.add_argument("--external-books", action="store_true",
+                        help="pass DATA4LIBRARY_API_KEY explicitly to the isolated book API client")
+    parser.add_argument("--local-rag", action="store_true",
+                        help="enable read-only local RAG search without enabling indexing")
     parser.add_argument("--production-profile", action="store_true",
                         help="apply production authentication rules to this in-memory SQLite fixture")
     parser.add_argument("--port", type=int, choices=(8011, 8012), default=8011,
@@ -184,7 +196,9 @@ def main():
     args = parser.parse_args()
     import uvicorn
     print(f"ISOLATED TEST: in-memory SQLite, profile={'production' if args.production_profile else 'development'}, 127.0.0.1:{args.port}; data is lost on exit", flush=True)
-    uvicorn.run(build_app(args.reward_scenario, args.production_profile, args.teacher_scenario), host="127.0.0.1", port=args.port, workers=1)
+    uvicorn.run(build_app(args.reward_scenario, args.production_profile,
+                          args.teacher_scenario, args.external_books, args.local_rag),
+                host="127.0.0.1", port=args.port, workers=1)
 
 
 if __name__ == "__main__":

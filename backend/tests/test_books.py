@@ -89,6 +89,7 @@ class BookParsingAndRecommendationTests(unittest.TestCase):
         self.assertEqual(first[0].title, "가위바위보 규칙 놀이")
         self.assertEqual(first[0].isbn, "9780000000001")
         self.assertEqual(first[0].cover_url, "https://example.test/cover.jpg")
+        self.assertEqual(urlsplit(calls[0]).scheme, "https")
         self.assertEqual(parse_qs(urlsplit(calls[0]).query)["keyword"], ["규칙"])
         client.popular(6, 1, 10)
         popular_query = parse_qs(urlsplit(calls[1]).query)

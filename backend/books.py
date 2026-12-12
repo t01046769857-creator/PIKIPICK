@@ -16,7 +16,7 @@ from xml.etree import ElementTree
 from .settings import Settings
 
 
-DATA4LIBRARY_BASE_URL = "http://data4library.kr/api"
+DATA4LIBRARY_BASE_URL = "https://data4library.kr/api"
 MAX_PAGE_SIZE = 20
 MAX_RECOMMENDATION_QUERIES = 5
 

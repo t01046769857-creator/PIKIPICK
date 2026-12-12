@@ -1047,6 +1047,20 @@ class SproutHillScene extends Phaser.Scene {
     const body = rigRegistration.layers.body.pivot;
     // Keep the last evaluated pose visible while a reviewer pauses or steps.
     const moving = this.rigMoving || (this.rigPaused && this.rigWalkCycle !== 0);
+    if (import.meta.env.DEV) {
+      this.game.canvas.dataset.walkState = JSON.stringify({
+        sceneIndex: this.sequenceSceneIndex,
+        distance: this.distance,
+        moving,
+        dDown: Boolean(this.dKey?.isDown),
+        rightDown: Boolean(this.rightKey?.isDown),
+        aDown: Boolean(this.aKey?.isDown),
+        routeTravelSign: this.routeTravelSign,
+        portalEntering: this.portalEntering,
+        transitioning: this.transitioningAtSpring,
+        inputReady: Boolean(this.input.keyboard),
+      });
+    }
     const cycle = this.rigWalkCycle;
     const draw = (name: string, x: number, y: number, rotation = 0) => {
       const layer = this.rigLayers.find(item => item.name === name);

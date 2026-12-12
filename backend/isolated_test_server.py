@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import os
+from datetime import timedelta
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -28,7 +29,7 @@ class SerializeSQLiteRequests:
             await self.app(scope, receive, send)
 
 
-def build_app(reward_scenario=False, production_profile=False):
+def build_app(reward_scenario=False, production_profile=False, teacher_scenario=False):
     requested = os.environ.get("PIKIPICK_TEST_DATABASE_URL", "sqlite://")
     if requested != "sqlite://":
         raise RuntimeError("Unexpected test database target; only sqlite:// is allowed")
@@ -79,7 +80,61 @@ def build_app(reward_scenario=False, production_profile=False):
             raise RuntimeError('Isolation target changed')
         return {'mode': 'isolated-memory-v1', 'database': 'sqlite-memory',
                 'reward_scenario': reward_scenario,
+                'teacher_scenario': teacher_scenario,
                 'profile': 'production' if production_profile else 'development'}
+
+    @app.post('/api/__isolated/teacher-fixture')
+    def teacher_fixture(payload: dict):
+        """Create only the disposable teacher relationship used by browser tests."""
+        if not teacher_scenario:
+            from fastapi import HTTPException
+            raise HTTPException(404, 'teacher fixture disabled')
+        from backend.main import hash_password
+        from backend.models import (EnrolledChild, HomeRecordAccessGrant, Institution,
+                                    Player, TeacherAccount, TeacherChildAssignment,
+                                    TeacherInstitutionMembership, utcnow)
+        from sqlalchemy import select
+
+        player_id = str(payload.get('player_id') or '').strip()
+        with database.session_factory() as db:
+            player = db.get(Player, player_id)
+            if player is None:
+                from fastapi import HTTPException
+                raise HTTPException(404, 'fixture player not found')
+            teacher = db.scalar(select(TeacherAccount).where(
+                TeacherAccount.email == 'teacher.fixture@example.invalid'))
+            if teacher is None:
+                teacher = TeacherAccount(email='teacher.fixture@example.invalid',
+                                         password_hash=hash_password('safe-test-password'))
+                db.add(teacher)
+                db.flush()
+            institution = db.scalar(select(Institution).where(
+                Institution.name == 'Isolated Teacher Institution'))
+            if institution is None:
+                institution = Institution(name='Isolated Teacher Institution')
+                db.add(institution)
+                db.flush()
+            if db.scalar(select(TeacherChildAssignment).where(
+                TeacherChildAssignment.teacher_id == teacher.id,
+                TeacherChildAssignment.player_id == player.id)) is None:
+                db.add(TeacherChildAssignment(teacher_id=teacher.id, player_id=player.id))
+            if db.scalar(select(TeacherInstitutionMembership).where(
+                TeacherInstitutionMembership.teacher_id == teacher.id,
+                TeacherInstitutionMembership.institution_id == institution.id)) is None:
+                db.add(TeacherInstitutionMembership(teacher_id=teacher.id, institution_id=institution.id))
+            if db.scalar(select(EnrolledChild).where(EnrolledChild.player_id == player.id)) is None:
+                db.add(EnrolledChild(institution_id=institution.id, player_id=player.id))
+            grant = db.scalar(select(HomeRecordAccessGrant).where(
+                HomeRecordAccessGrant.manager_id == teacher.id,
+                HomeRecordAccessGrant.player_id == player.id,
+                HomeRecordAccessGrant.scope == 'HOME_PLAY_HISTORY'))
+            if grant is None:
+                db.add(HomeRecordAccessGrant(manager_id=teacher.id, player_id=player.id,
+                    approval_reference=f'isolated-{player.id}',
+                    approved_at=utcnow() - timedelta(seconds=1)))
+            db.commit()
+        return {'email': 'teacher.fixture@example.invalid', 'player_id': player_id,
+                'institution': 'Isolated Teacher Institution'}
 
     @app.get('/api/__isolated/records')
     def isolated_records():
@@ -121,6 +176,7 @@ def build_app(reward_scenario=False, production_profile=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reward-scenario", action="store_true", help="activate synthetic policy fixture only")
+    parser.add_argument("--teacher-scenario", action="store_true", help="enable disposable teacher relationship fixture")
     parser.add_argument("--production-profile", action="store_true",
                         help="apply production authentication rules to this in-memory SQLite fixture")
     parser.add_argument("--port", type=int, choices=(8011, 8012), default=8011,
@@ -128,7 +184,7 @@ def main():
     args = parser.parse_args()
     import uvicorn
     print(f"ISOLATED TEST: in-memory SQLite, profile={'production' if args.production_profile else 'development'}, 127.0.0.1:{args.port}; data is lost on exit", flush=True)
-    uvicorn.run(build_app(args.reward_scenario, args.production_profile), host="127.0.0.1", port=args.port, workers=1)
+    uvicorn.run(build_app(args.reward_scenario, args.production_profile, args.teacher_scenario), host="127.0.0.1", port=args.port, workers=1)
 
 
 if __name__ == "__main__":

@@ -1211,9 +1211,9 @@ function TreasureDisplay({ concepts }: { concepts: FantasyBadgeConcept[] }) {
 }
 
 function MagicBadgeBook({ onOpen, earnedArtworks }: { onOpen: () => void; earnedArtworks: Array<(typeof badgeArtworkCatalog)[number]> }) {
-  return <button type="button" className="lxp-secret__badge-book" onClick={onOpen} aria-label="\uB098\uC758 \uB9C8\uBC95 \uBC30\uC9C0 \uB3C4\uAC10 \uC5F4\uAE30">
+  return <button type="button" className="lxp-secret__badge-book" onClick={onOpen} aria-label="나의 마법 배지 도감 열기">
     <span className="lxp-secret__badge-book-art" aria-hidden="true"><img src={secretLandAssets.badgeBook} alt="" />{earnedArtworks.slice(0, 3).map((artwork, index) => <img key={artwork.ruleSlug} className={'lxp-secret__book-earned-badge lxp-secret__book-earned-badge--' + (index + 1)} src={artwork.imageUrl} alt="" />)}</span>
-    <span className="lxp-secret__badge-book-copy"><strong>\uB098\uC758 \uB9C8\uBC95 \uBC30\uC9C0 \uB3C4\uAC10</strong><small>\uBCF4\uBB3C \uC774\uC57C\uAE30\uB97C \uD3BC\uCCD0 \uBD10\uC694</small></span>
+    <span className="lxp-secret__badge-book-copy"><strong>나의 마법 배지 도감</strong><small>보물 이야기를 펼쳐 봐요</small></span>
   </button>;
 }
 

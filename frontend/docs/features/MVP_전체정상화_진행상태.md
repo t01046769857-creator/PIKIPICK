@@ -6,7 +6,7 @@
 
 ## 이번 수정
 
-- `frontend/src/game/learning/mukJjiPpa.ts`: 묵찌빠 공격자에 따른 정답을 분리하고, 상대 손을 이기는 손의 역산 규칙을 일관되게 적용했다.
+- `frontend/src/game/learning/mukJjiPpa.ts`: 묵찌빠 공격자에 따른 정답을 분리하고, 선행 가위바위보 시나리오의 실제 승패에서 공격권을 계산하며, 상대 손을 이기는 손의 역산 규칙을 일관되게 적용했다.
 - `frontend/src/game/learning/counting.ts`: 모든 난이도에서 정답을 포함한 서로 다른 4개 선택지를 같은 범위로 생성한다.
 - `frontend/src/game/learning/numbers.ts`: 비교 문제의 동률을 제거하고 혼합 뺄셈의 음수 결과 및 중복 선택지를 제거했다.
 - `frontend/src/game/learning/patterns.ts`: AB/AAB·ABB·ABC, 색·모양 복합 패턴, 2칸 기억 패턴의 정답과 선택지를 일치시켰다.

@@ -78,6 +78,15 @@ BEATS = {
     "PAPER": "ROCK",
 }
 
+MUK_ATTACK_SCENARIOS = (
+    ("ROCK", "SCISSORS"),
+    ("PAPER", "SCISSORS"),
+    ("SCISSORS", "PAPER"),
+    ("ROCK", "PAPER"),
+    ("PAPER", "ROCK"),
+    ("SCISSORS", "ROCK"),
+)
+
 SYMBOLS = ("●", "■", "▲", "★")
 PATTERN_SHAPES = ("●", "■", "▲")
 
@@ -111,6 +120,11 @@ def winning_gesture_against(opponent: str) -> str:
     return next(gesture for gesture, defeated in BEATS.items() if defeated == opponent)
 
 
+def muk_attacker(index: int) -> str:
+    child_gesture, piki_gesture = MUK_ATTACK_SCENARIOS[abs(index) % len(MUK_ATTACK_SCENARIOS)]
+    return "CHILD" if BEATS[child_gesture] == piki_gesture else "PIKI"
+
+
 def expected_answer(
     slug: str,
     level: int,
@@ -125,9 +139,9 @@ def expected_answer(
     # 묵찌빠
     # --------------------------------------------------------
     if slug == "muk-jji-ppa":
-        opponent = GESTURES[index % 3]
+        _, opponent = MUK_ATTACK_SCENARIOS[abs(index) % len(MUK_ATTACK_SCENARIOS)]
 
-        if level in (3, 4) and index % 2 == 0:
+        if level in (3, 4) and muk_attacker(index) == "CHILD":
             answer = opponent
         elif level in (3, 4):
             answer = winning_gesture_against(opponent)

@@ -20,6 +20,14 @@ export const mukLevels: readonly LearningLevelConfig[] = [
 
 const gestures: readonly Gesture[] = ['ROCK', 'SCISSORS', 'PAPER'];
 const beats: Record<Gesture, Gesture> = { ROCK: 'SCISSORS', SCISSORS: 'PAPER', PAPER: 'ROCK' };
+const attackScenarios: readonly [Gesture, Gesture][] = [
+  ['ROCK', 'SCISSORS'],
+  ['PAPER', 'SCISSORS'],
+  ['SCISSORS', 'PAPER'],
+  ['ROCK', 'PAPER'],
+  ['PAPER', 'ROCK'],
+  ['SCISSORS', 'ROCK'],
+];
 
 /** 주어진 손을 이기는 손을 반환한다. */
 export function winningGestureAgainst(opponent: Gesture): Gesture {
@@ -27,9 +35,11 @@ export function winningGestureAgainst(opponent: Gesture): Gesture {
 }
 
 export function createMukProblem(level: number, index: number): MukProblem {
-  const opponent = gestures[index % gestures.length];
+  const [childGesture, pikiGesture] = attackScenarios[Math.abs(index) % attackScenarios.length];
+  const opponent = pikiGesture;
   const phase: MukPhase = level === 1 ? 'RPS' : level === 2 ? 'ATTACK' : level === 3 ? 'MATCH' : 'DUEL';
-  return { id: `muk-${level}-${index}`, level, ruleId: mukLevels[Math.min(level, mukLevels.length) - 1].ruleId, phase, opponent, attacker: index % 2 === 0 ? 'CHILD' : 'PIKI' };
+  const attacker = beats[childGesture] === pikiGesture ? 'CHILD' : 'PIKI';
+  return { id: `muk-${level}-${index}`, level, ruleId: mukLevels[Math.min(level, mukLevels.length) - 1].ruleId, phase, opponent, attacker };
 }
 
 export function correctMukChoice(problem: MukProblem): Gesture {

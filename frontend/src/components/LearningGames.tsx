@@ -138,6 +138,53 @@ function PatternGame({ problem, onAnswer, hint }: { problem: PatternProblem; onA
   </div>;
 }
 
+/** One unrecorded, activity-specific practice item used before formal play. */
+export function LearningTutorialPractice({ gameId, onComplete, onSkip, disabled = false }: {
+  gameId: LearningGameId;
+  onComplete: () => void;
+  onSkip: () => void;
+  disabled?: boolean;
+}) {
+  const problem = useMemo(() => problemFor(gameId, 1, 0), [gameId]);
+  const [selectedItems, setSelectedItems] = useState<Set<number>>(new Set());
+  const [feedback, setFeedback] = useState<'retry' | 'success' | null>(null);
+  const [hint, setHint] = useState(false);
+  const answer = (correct: boolean) => setFeedback(correct ? 'success' : 'retry');
+
+  return <div className="daily-guidance__trial" aria-label={`${gameTitles[gameId].title} 체험 연습`}>
+    <div className="daily-guidance__trial-heading">
+      <PikiCharacter expression={feedback === 'success' ? 'successHappy' : 'curious'} size="medium" />
+      <h2>{gameTitles[gameId].title} 해보기</h2>
+    </div>
+    {feedback === 'success'
+      ? <p className="daily-guidance__trial-result" role="status">잘 해봤어요!</p>
+      : <>
+        <fieldset className="daily-guidance__trial-input" disabled={disabled}>
+          {gameId === 'MUK_JJI_PPA' && <MukGame problem={problem as MukProblem}
+            onAnswer={choice => answer(judgeMukProblem(problem as MukProblem, choice))} hint={hint} />}
+          {gameId === 'COUNTING' && <CountingGame problem={problem as CountingProblem} selected={selectedItems}
+            onToggle={id => setSelectedItems(current => {
+              const next = new Set(current);
+              if (next.has(id)) next.delete(id); else next.add(id);
+              return next;
+            })} onAnswer={value => answer(isCountingAnswer(problem as CountingProblem, value))} hint={hint} />}
+          {gameId === 'NUMBER' && <NumberGame problem={problem as NumberProblem}
+            onAnswer={value => answer(isNumberAnswer(problem as NumberProblem, value))} hint={hint} />}
+          {gameId === 'PATTERN' && <PatternGame problem={problem as PatternProblem}
+            onAnswer={value => answer(isPatternAnswer(problem as PatternProblem, value))} hint={hint} />}
+        </fieldset>
+        {feedback === 'retry' && <p className="daily-guidance__trial-result" role="status">괜찮아요. 다시 살펴봐요.</p>}
+        <button type="button" className="text-action daily-guidance__trial-help" disabled={disabled}
+          onClick={() => setHint(value => !value)}>{hint ? '힌트 닫기' : '도움 보기'}</button>
+      </>}
+    <div className="daily-guidance__actions">
+      {feedback === 'success'
+        ? <button type="button" className="primary" onClick={onComplete} disabled={disabled}>놀이 시작</button>
+        : <button type="button" onClick={onSkip} disabled={disabled}>나중에</button>}
+    </div>
+  </div>;
+}
+
 export function LearningGames({ gameId, onBack, onNextActivity }: LearningGamesProps) {
   const game = gameTitles[gameId];
   const [planned] = useState(() => Boolean(institutionPlanLink(readInstitutionPlay())));

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { PikiCharacter } from './PikiCharacter';
 import { GameRulePractice } from './GameRulePractice';
+import { LearningTutorialPractice } from './LearningGames';
+import type { LearningGameId } from '../game/learning/types';
 import { apiBase } from '../apiBase';
 import { readParticipantDailyPlan, readParticipantGuidance, recordParticipantGuidance } from '../game/participantPlan';
 import type { DailyGuidance } from '../game/dailyApiContract';
@@ -27,6 +29,13 @@ const cues: Record<string, string> = {
   'number-play': '문제를 보고 알맞은 숫자를 골라요.',
   'pattern-order': '그림의 순서를 살펴보고 다음 그림을 골라요.',
   'imagination-expression': '도구를 골라 내 생각을 자유롭게 표현해요.',
+};
+
+const learningTutorialGame: Partial<Record<string, LearningGameId>> = {
+  'muk-jji-ppa': 'MUK_JJI_PPA',
+  'finger-count': 'COUNTING',
+  'number-play': 'NUMBER',
+  'pattern-order': 'PATTERN',
 };
 
 export function guidanceCue(activitySlug: string): string {
@@ -60,6 +69,7 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
   const freeFeature = freeActivity?.feature;
   const freeVersion = freeActivity?.version;
   const freeTitle = freeActivity?.title;
+  const practiceGame = loaded ? learningTutorialGame[loaded.feature] : undefined;
 
   useEffect(() => {
     if (!active) {
@@ -154,6 +164,12 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
       setPracticeOpen(true);
       return;
     }
+    if (practiceGame) {
+      setError('');
+      setOpen(false);
+      setPracticeOpen(true);
+      return;
+    }
     if (isTutorialComplete) { close(); return; }
     setBusy(true); setError('');
     void saveGuidanceEvent('tutorial_completed').then(() => setOpen(false))
@@ -193,8 +209,12 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
       </section>
     </div>}
     {practiceOpen && <div className="daily-guidance daily-guidance--practice" role="presentation">
-      <section className="daily-guidance__practice" role="dialog" aria-modal="true" aria-label="피키와 가위바위보 규칙 연습">
-        <GameRulePractice onComplete={completePractice} onSkip={() => { if (!busy) close(); }} disabled={busy} />
+      <section className="daily-guidance__practice" role="dialog" aria-modal="true"
+        aria-label={practiceGame ? `피키와 ${loaded?.title} 체험 연습` : '피키와 가위바위보 규칙 연습'}>
+        {practiceGame
+          ? <LearningTutorialPractice gameId={practiceGame} onComplete={completePractice}
+              onSkip={() => { if (!busy) close(); }} disabled={busy} />
+          : <GameRulePractice onComplete={completePractice} onSkip={() => { if (!busy) close(); }} disabled={busy} />}
         {busy && <p className="daily-guidance__practice-saving" role="status">연습을 기억하고 있어요.</p>}
         {error && <p className="daily-guidance__error" role="alert">{error}</p>}
       </section>

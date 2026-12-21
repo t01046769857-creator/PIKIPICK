@@ -4,6 +4,13 @@
 .daily-guidance__panel{width:min(100%,520px);max-height:min(90svh,720px);overflow:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:clamp(20px,5vw,38px);border:3px solid #e7d69b;border-radius:30px;background:#fffaf0;color:#453b33;text-align:center;box-shadow:0 20px 70px #15261955;box-sizing:border-box}
 .daily-guidance__practice{width:min(100%,860px);max-height:calc(100svh - 24px);overflow:auto;padding:clamp(12px,2.5vw,26px);border:3px solid #e7d69b;border-radius:28px;background:#fffaf0;color:#453b33;box-shadow:0 20px 70px #15261955;box-sizing:border-box}
 .daily-guidance__practice .rule-practice{width:100%;max-width:none;margin:0}
+.daily-guidance__trial{display:grid;justify-items:center;gap:12px;width:100%;min-width:0;text-align:center}
+.daily-guidance__trial-heading{display:flex;align-items:center;justify-content:center;gap:12px;width:100%}
+.daily-guidance__trial-heading h2{margin:0;font-size:clamp(1.35rem,3.2vw,1.8rem)}
+.daily-guidance__trial-input{display:grid;justify-items:center;width:100%;min-width:0;margin:0;padding:0;border:0}
+.daily-guidance__trial-result{margin:0;color:#365b3b;font-size:clamp(1.2rem,3vw,1.5rem);font-weight:900}
+.daily-guidance__trial-help{min-height:48px;padding:8px 14px;border:0;border-radius:14px;background:#f1ead8;color:#365b3b;font:inherit;font-weight:900;cursor:pointer}
+.daily-guidance__trial-help:focus-visible{outline:4px solid #f2bf58;outline-offset:3px}
 .daily-guidance__practice-saving{margin:8px 0 0;text-align:center;color:#365b3b;font-weight:900}
 .daily-guidance__panel h2{margin:0;font-size:clamp(1.5rem,5vw,2rem)}
 .daily-guidance__kicker{margin:0;color:#658354;font-weight:900}

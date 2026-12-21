@@ -2,6 +2,9 @@
 .daily-guidance__help:focus-visible,.daily-guidance__actions button:focus-visible{outline:4px solid #f2bf58;outline-offset:3px}
 .daily-guidance{position:fixed;z-index:100;inset:0;display:grid;place-items:center;padding:18px;background:#203124a8;box-sizing:border-box}
 .daily-guidance__panel{width:min(100%,520px);max-height:min(90svh,720px);overflow:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:clamp(20px,5vw,38px);border:3px solid #e7d69b;border-radius:30px;background:#fffaf0;color:#453b33;text-align:center;box-shadow:0 20px 70px #15261955;box-sizing:border-box}
+.daily-guidance__practice{width:min(100%,860px);max-height:calc(100svh - 24px);overflow:auto;padding:clamp(12px,2.5vw,26px);border:3px solid #e7d69b;border-radius:28px;background:#fffaf0;color:#453b33;box-shadow:0 20px 70px #15261955;box-sizing:border-box}
+.daily-guidance__practice .rule-practice{width:100%;max-width:none;margin:0}
+.daily-guidance__practice-saving{margin:8px 0 0;text-align:center;color:#365b3b;font-weight:900}
 .daily-guidance__panel h2{margin:0;font-size:clamp(1.5rem,5vw,2rem)}
 .daily-guidance__kicker{margin:0;color:#658354;font-weight:900}
 .daily-guidance__cue{margin:0;font-size:clamp(1.15rem,3vw,1.4rem);font-weight:800;line-height:1.55}
@@ -12,3 +15,4 @@
 .daily-guidance__error,.daily-guidance__status{color:#9a3c30;font-weight:800}
 .daily-guidance__status{position:fixed;z-index:39;right:16px;bottom:88px;max-width:min(360px,calc(100vw - 32px));padding:10px 14px;border-radius:12px;background:#fff4e8;box-shadow:0 2px 12px #0002}
 @media(max-width:600px){.daily-guidance__panel{border-radius:22px}.daily-guidance__actions{flex-direction:column}.daily-guidance__actions button{width:100%}.daily-guidance__help{right:10px;bottom:max(10px,env(safe-area-inset-bottom));min-height:64px}}
+@media(max-width:600px){.daily-guidance__practice{max-height:calc(100svh - 16px);padding:10px;border-radius:18px}}

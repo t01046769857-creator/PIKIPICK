@@ -5,6 +5,7 @@ import { readParticipantDailyPlan, type ParticipantPlanItem } from '../game/part
 import { audioManager } from '../game/audioManager';
 import { PikiHand } from './PikiHand';
 import { PikiCharacter } from './PikiCharacter';
+import { PikiOpponent } from './PikiOpponent';
 import type { Gesture } from '../game/types';
 import { chooseLearningLevel, readLearningProgress, saveLearningProgress, suggestNextLevel, updateLearningProgress } from '../game/learning/storage';
 import type { LearningGameId, LearningLevelConfig, LearningProgress } from '../game/learning/types';
@@ -63,14 +64,20 @@ function LearningFeedback({ message, correct, onNext, nextLevelAvailable, onNext
 }
 
 function MukGame({ problem, onAnswer, hint }: { problem: MukProblem; onAnswer: (choice: Gesture) => void; hint: boolean }) {
+  const [revealedProblemId, setRevealedProblemId] = useState<string | null>(null);
+  const opponentReady = revealedProblemId === problem.id;
   const sameHandWins = (problem.phase === 'MATCH' || problem.phase === 'DUEL') && problem.attacker === 'CHILD';
   return <div className="learning-question learning-question--muk">
-    <div className="learning-character-row"><span className={`learning-character-bubble${hint ? ' is-hint-target' : ''}`}>피키가 낸 손: <strong>{gestureName(problem.opponent)}</strong></span><PikiHand gesture={problem.opponent} decorative /></div>
+    <div className={`learning-character-row${hint ? ' is-hint-target' : ''}`}>
+      <PikiOpponent gesture={problem.opponent} celebrating={false} roundKey={problem.id}
+        onReveal={roundKey => { if (roundKey === problem.id) setRevealedProblemId(problem.id); }} />
+    </div>
     <p className="learning-question__prompt">{sameHandWins ? '내가 공격할 때 같은 손을 내면 이겨요.' : problem.phase === 'MATCH' || problem.phase === 'DUEL' ? '피키가 공격할 때는 피키의 손을 이겨 공격권을 가져와요.' : '피키의 손을 보고 이기는 손을 찾아요.'}</p>
     <p className="learning-attack-note">{problem.phase === 'RPS' ? '먼저 이기는 손부터 알아봐요.' : `공격권: ${problem.attacker === 'CHILD' ? '나' : '피키'}`}</p>
     {hint && <p className="learning-hint">힌트: {sameHandWins ? '피키의 손 모양을 보고 같은 손을 찾아요.' : '피키 손과 공격권 표시를 함께 보고 이기는 손을 찾아요.'}</p>}
     <div className="learning-choice-grid learning-choice-grid--gestures">
-      {gestures.map(gesture => <button key={gesture} type="button" className="learning-choice learning-choice--gesture" onClick={() => onAnswer(gesture)}><PikiHand gesture={gesture} decorative /><strong>{gestureLabels[gesture]}</strong></button>)}
+      {gestures.map(gesture => <button key={gesture} type="button" disabled={!opponentReady}
+        className="learning-choice learning-choice--gesture" onClick={() => onAnswer(gesture)}><PikiHand gesture={gesture} decorative /><strong>{gestureLabels[gesture]}</strong></button>)}
     </div>
   </div>;
 }

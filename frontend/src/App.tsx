@@ -92,6 +92,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   const [pendingRewards, setPendingRewards] = useState(pendingAwardedBadgeCount);
   const [planHandoffPending, setPlanHandoffPending] = useState(false);
   const [childPlanGate, setChildPlanGate] = useState<ChildPlanGate>({ status: 'idle' });
+  const [revealedOpponentRound, setRevealedOpponentRound] = useState<number | null>(null);
   const navigationId = useRef(crypto.randomUUID());
   const navigationDepth = useRef(0);
   const pendingScreen = useRef(false);
@@ -250,6 +251,10 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
     return playChoiceRhythm();
   }, [state.phase, state.roundId, soundEnabled]);
 
+  useLayoutEffect(() => {
+    if (state.phase === 'PLAYING') setRevealedOpponentRound(null);
+  }, [state.phase, state.roundId]);
+
   useEffect(() => {
     if (state.phase !== 'RESULT' || !soundEnabled) return;
     void audioManager.play(state.result?.success ? 'success' : 'retryGentle');
@@ -370,7 +375,14 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
     return <PikiIntroScene soundEnabled={soundEnabled} navigation={navigation} onBegin={() => {
       if (institutionHandoff?.planId && institutionHandoff.planItemId) {
         setChildPlanGate({ status: 'loading' });
-        void readParticipantDailyPlan(institutionHandoff).then(plan => setChildPlanGate({ status: 'ready', plan }))
+        void readParticipantDailyPlan(institutionHandoff).then(plan => {
+          const item = plan.items.find(candidate => candidate.id === institutionHandoff.planItemId);
+          if (!item || item.activitySlug !== institutionHandoff.activitySlug) throw new Error('PLAN_ITEM_UNAVAILABLE');
+          setChildPlanGate({ status: 'ready', plan });
+          // The handoff already identifies the authorized activity. Open shared guidance directly;
+          // this does not create a play session or record formal participation.
+          navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' });
+        })
           .catch(() => setChildPlanGate({
             status: 'error', message: '오늘의 놀이와 담당 권한을 확인하지 못했어요. 교사 화면에서 다시 확인해 주세요.',
           }));
@@ -491,6 +503,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
         <div className="opponent-area">
           <div className="game-current-rule">{modes.find(mode => mode.id === state.mode)?.title}</div>
           <PikiOpponent key={state.celebrationId} gesture={state.opponent} celebrating={partyMoment}
+            roundKey={state.roundId} onReveal={round => { if (typeof round === 'number') setRevealedOpponentRound(round); }}
             result={state.phase === 'RESULT' ? (state.result?.success ? 'success' : 'retry') : undefined}/>
           {state.phase === 'RESULT' && <div className={`piki-feedback ${state.result?.success ? 'success' : 'retry'}`} role="status" aria-live="polite">
             {partyMoment && <span className="party-banner">★ 별 5개 완성! 피키 파티! ★</span>}
@@ -501,7 +514,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
         </div>
         <div className={`player-choice ${state.phase === 'PLAYING' ? 'player-choice--waiting' : ''}`}>
           <div className="gesture-grid" aria-label="가위바위보 선택">
-            {gestures.map(gesture => <button key={gesture} disabled={state.phase === 'RESULT'} className={`gesture-button gesture-button--${gesture.toLowerCase()}`} onClick={() => submitInput(inputFromButton(gesture))}>
+            {gestures.map(gesture => <button key={gesture} disabled={state.phase !== 'PLAYING' || revealedOpponentRound !== state.roundId} className={`gesture-button gesture-button--${gesture.toLowerCase()}`} onClick={() => submitInput(inputFromButton(gesture))}>
               <span className="gesture-icon" aria-hidden="true"><PikiHand gesture={gesture} decorative/></span>
               <span>{gestureLabel[gesture]}</span>
             </button>)}

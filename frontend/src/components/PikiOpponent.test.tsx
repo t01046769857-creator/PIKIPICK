@@ -5,6 +5,14 @@ import { pikiGestures, pikiExpressions, pikiHands } from '../assets/characters/p
 import { GESTURES, gestureLabel } from '../game/rules';
 
 describe('shared opponent presentation', () => {
+  it('keeps the opponent hidden behind a ready fist until a sequenced round is revealed', () => {
+    const html = renderToStaticMarkup(<PikiOpponent gesture="SCISSORS" celebrating={false} roundKey={12}/>);
+    expect(html).toContain('data-phase="preparing"');
+    expect(html).toContain(`src="${pikiGestures.ROCK}"`);
+    expect(html).toContain(`src="${pikiHands.ROCK}"`);
+    expect(html).not.toContain(`src="${pikiHands.SCISSORS}"`);
+  });
+
   it.each(GESTURES)('keeps the %s character and highlighted move in sync', gesture => {
     const html = renderToStaticMarkup(<PikiOpponent gesture={gesture} celebrating={false}/>);
     expect(html).toContain(`src="${pikiGestures[gesture]}"`);

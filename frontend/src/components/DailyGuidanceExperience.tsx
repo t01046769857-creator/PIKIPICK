@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PikiCharacter } from './PikiCharacter';
+import { GameRulePractice } from './GameRulePractice';
 import { apiBase } from '../apiBase';
 import { readParticipantDailyPlan, readParticipantGuidance, recordParticipantGuidance } from '../game/participantPlan';
 import type { DailyGuidance } from '../game/dailyApiContract';
@@ -45,6 +46,7 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
 }) {
   const [loaded, setLoaded] = useState<LoadedGuidance | null>(null);
   const [open, setOpen] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const shownKeys = useRef(new Set<string>());
@@ -61,11 +63,11 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
 
   useEffect(() => {
     if (!active) {
-      setLoaded(null); setOpen(false); setError('');
+      setLoaded(null); setOpen(false); setPracticeOpen(false); setError('');
       return;
     }
     let cancelled = false;
-    setLoaded(null); setOpen(false); setError('');
+    setLoaded(null); setOpen(false); setPracticeOpen(false); setError('');
     void (async () => {
       try {
         if (handoff) {
@@ -137,7 +139,7 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
   const level = loaded.guidance.guidance_level;
   const cue = guidanceCue(loaded.feature);
   const isTutorialComplete = loaded.guidance.tutorial_completed;
-  const close = () => { setOpen(false); setError(''); };
+  const close = () => { setOpen(false); setPracticeOpen(false); setError(''); };
   const requestHelp = () => {
     if (busy) return;
     setBusy(true); setError('');
@@ -146,16 +148,34 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
   };
   const finish = () => {
     if (busy) return;
+    if (loaded.feature === 'rock-paper-scissors') {
+      setError('');
+      setOpen(false);
+      setPracticeOpen(true);
+      return;
+    }
     if (isTutorialComplete) { close(); return; }
     setBusy(true); setError('');
     void saveGuidanceEvent('tutorial_completed').then(() => setOpen(false))
       .catch(() => setError('안내 완료를 저장하지 못했어요. 연결을 확인한 뒤 다시 눌러 주세요.'))
       .finally(() => setBusy(false));
   };
+  const completePractice = () => {
+    if (busy) return;
+    if (isTutorialComplete) { close(); return; }
+    setBusy(true); setError('');
+    void saveGuidanceEvent('tutorial_completed').then(() => {
+      setLoaded(current => current ? { ...current, guidance: { ...current.guidance, tutorial_completed: true } } : current);
+      setPracticeOpen(false);
+      setOpen(false);
+    }).catch(() => setError('연습 완료를 저장하지 못했어요. 연결을 확인한 뒤 다시 눌러 주세요.'))
+      .finally(() => setBusy(false));
+  };
 
   return <>
-    <button type="button" className="daily-guidance__help" onClick={requestHelp} disabled={busy}
+    {!practiceOpen && <button type="button" className="daily-guidance__help" onClick={requestHelp} disabled={busy}
       aria-label="피키에게 다시 도움 요청">피키 도움</button>
+    }
     {open && <div className="daily-guidance" role="presentation">
       <section className="daily-guidance__panel" role="dialog" aria-modal="true"
         aria-labelledby="daily-guidance-title" data-guidance-level={level}>
@@ -170,6 +190,13 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
             {busy ? '저장 중…' : '시작할래요'}
           </button>
         </div>
+      </section>
+    </div>}
+    {practiceOpen && <div className="daily-guidance daily-guidance--practice" role="presentation">
+      <section className="daily-guidance__practice" role="dialog" aria-modal="true" aria-label="피키와 가위바위보 규칙 연습">
+        <GameRulePractice onComplete={completePractice} onSkip={() => { if (!busy) close(); }} disabled={busy} />
+        {busy && <p className="daily-guidance__practice-saving" role="status">연습을 기억하고 있어요.</p>}
+        {error && <p className="daily-guidance__error" role="alert">{error}</p>}
       </section>
     </div>}
   </>;

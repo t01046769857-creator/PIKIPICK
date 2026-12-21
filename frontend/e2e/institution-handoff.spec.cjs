@@ -67,10 +67,14 @@ test('교사 계획에서 첫 놀이를 완료하고 다음 기관 권한으로 
   await page.waitForURL('**/play');
   const touchHand = page.getByRole('button', { name: '피키 손을 눌러 놀이 시작' });
   await expect(touchHand).toBeVisible({ timeout: 12000 });
-  await touchHand.click({ force: true });
-  await page.getByRole('button', { name: '오늘의 놀이 시작' }).click();
+  const touchBox = await touchHand.boundingBox();
+  expect(touchBox).not.toBeNull();
+  await page.mouse.click(touchBox.x + touchBox.width / 2, touchBox.y + touchBox.height / 2);
   const assignedGame = page.locator('.activity-card[data-activity-id="FINGER_COUNT"]');
   await expect(assignedGame).toHaveAttribute('aria-label', /놀이 시작/);
+  await expect(page.getByRole('button', { name: '오늘의 놀이 시작' })).toHaveCount(0);
+  const guidanceDialog = page.getByRole('dialog');
+  if (await guidanceDialog.count()) await page.getByRole('button', { name: '시작할래요' }).click();
   await assignedGame.click();
   await expect(page.getByRole('heading', { name: '수 세기 놀이' })).toBeVisible();
 

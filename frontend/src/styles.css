@@ -103,6 +103,7 @@ p { line-height: 1.6; }
 .intro-play-button:active { transform: translateY(4px); box-shadow: 0 2px 0 #d85d37; }
 .intro-footer { position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-width: 0; z-index: 2; color: #5d4539; font-size: clamp(.72rem, 1.4vw, .86rem); text-align: center; }
 .intro-footer p { max-width: min(100%, 430px); margin: 0; padding: 5px 10px; border-radius: 999px; background: #ffffffa6; }
+.intro-voice-replay { min-width: 64px; min-height: 64px; padding: 8px 12px; border: 0; border-radius: 16px; background: #ffffffd9; color: #5d4539; font: inherit; font-weight: 800; cursor: pointer; }
 .intro-teacher-demo-link { padding: 7px 11px; border: 1px solid #d8c9b8; border-radius: 999px; color: #665347; background: #fffdf9e8; font-size: .78rem; font-weight: 900; text-decoration: none; box-shadow: 0 3px 10px #75504b16; }
 .intro-teacher-demo-link:hover, .intro-teacher-demo-link:focus-visible { border-color: #658c70; color: #52785b; outline: 3px solid #dcebdc; outline-offset: 1px; }
 .piki-intro--leaving .intro-piki-track { animation: intro-celebrate-exit .46s ease-in both; }
@@ -340,6 +341,10 @@ p { line-height: 1.6; }
 
 /* 게임 레이아웃 규칙: 인트로 이후 모든 화면은 하나의 반응형 그리드를 사용한다. */
 .app-shell--game-flow .game-header-tools { display: flex; min-width: 0; align-items: center; justify-self: end; gap: 8px; }
+.app-shell--game-flow .story-secret-entry { position: relative; display: inline-flex; min-width: 72px; min-height: 60px; align-items: center; justify-content: center; gap: 4px; padding: 4px 8px; border: 2px solid #70472f; border-radius: 18px; background: #e3f1d5; color: #563c30; font: inherit; font-size: .78rem; font-weight: 900; cursor: pointer; }
+.app-shell--game-flow .story-secret-entry > .story-icon { width: 30px; height: 30px; flex: 0 0 auto; }
+.app-shell--game-flow .story-secret-entry > b { position: absolute; margin: -52px -44px 0 0; padding: 2px 5px; border-radius: 999px; background: #d75c4d; color: #fff; font-size: .62rem; white-space: nowrap; }
+@media (max-width: 640px) { .app-shell--game-flow .story-secret-entry { min-width: 58px; min-height: 54px; gap: 2px; padding: 3px 5px; font-size: .66rem; } .app-shell--game-flow .story-secret-entry > .story-icon { width: 24px; height: 24px; } .app-shell--game-flow .story-secret-entry > b { margin-top: -48px; margin-right: -42px; font-size: .56rem; } }
 .app-shell--imagination { display: flex; width: min(100% - 32px, 1240px); height: 100svh; min-height: 0; flex-direction: column; padding: clamp(12px, 2vh, 22px) 0; overflow: hidden; }
 .app-shell--imagination .topbar { flex: 0 0 auto; align-items: center; margin-bottom: clamp(8px, 1.2vh, 14px); }
 .app-shell--imagination .app-brand { display: flex; align-items: center; gap: clamp(8px, 1.2vw, 18px); }

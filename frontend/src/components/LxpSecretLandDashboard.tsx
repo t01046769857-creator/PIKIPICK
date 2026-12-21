@@ -14,9 +14,12 @@ import explorerPikiWalkRight03 from '../assets/characters/piki/adventure/walk-v2
 import explorerPikiWalkRight04 from '../assets/characters/piki/adventure/walk-v2/right/piki-walk-right-04.png';
 import { badgeAssetByConceptId, badgeAssetById } from '../assets/badges/badgeAssets';
 import { secretLandAssets } from '../assets/secret-land/secretLandAssets';
-import { badgeArtworkCatalog } from '../game/rewards/badgeImageCatalog';
+import { badgeArtworkByRuleSlug, badgeArtworkCatalog } from '../game/rewards/badgeImageCatalog';
+import { takePendingAwardedBadges } from '../game/rewards/rewardEventBuffer';
 import { learningRecordingService, type RewardSnapshot } from '../game/learning/learningApiRecorder';
 import { TreasureAttraction } from './TreasureAttraction';
+import { FirstRewardTutorial, FirstThemeUnlockTutorial, hasQueuedArtwork } from './FirstRewardTutorial';
+import { RewardInteractionReview } from './RewardInteractionReview';
 import './LxpSecretLandDashboard.css';
 
 type Props = {
@@ -1129,13 +1132,15 @@ function LivingPath({ successCount, roundCount }: Pick<Props, 'successCount' | '
   </div>;
 }
 
-function PlayMemoryCard({ successCount, roundCount }: Pick<Props, 'successCount' | 'roundCount'>) {
-  const hasPlay = successCount > 0 || roundCount > 0;
+function PlayMemoryCard({ successCount, roundCount, hasBadge = false }: Pick<Props, 'successCount' | 'roundCount'> & { hasBadge?: boolean }) {
+  const hasPlay = successCount > 0 || roundCount > 0 || hasBadge;
   const memory = successCount > 0
     ? { icon: '✊', message: '오늘도 같이 놀았네!' }
     : roundCount > 0
       ? { icon: '🌱', message: '피키랑 처음 놀았어!' }
-      : { icon: '💭', message: '우리의 첫 추억을 만들어 볼까?' };
+      : hasBadge
+        ? { icon: '🌱', message: '함께 모은 배지가 있어요!' }
+        : { icon: '💭', message: '우리의 첫 추억을 만들어 볼까?' };
   return <section className={`lxp-secret__story lxp-secret__story--memory lxp-secret__memory-card ${hasPlay ? 'has-play-memory' : 'is-empty'}`} aria-labelledby="lxp-memory-title">
     <span className="lxp-secret__memory-icon" aria-hidden="true">{memory.icon}</span>
     <div>
@@ -1214,8 +1219,20 @@ function TreasureDisplay({ concepts }: { concepts: FantasyBadgeConcept[] }) {
 }
 
 function MagicBadgeBook({ onOpen, earnedArtworks }: { onOpen: () => void; earnedArtworks: Array<(typeof badgeArtworkCatalog)[number]> }) {
+  const [pending, setPending] = useState(() => takePendingAwardedBadges());
+  useEffect(() => {
+    const refresh = () => setPending(takePendingAwardedBadges());
+    window.addEventListener('pikipick:reward-animation-updated', refresh);
+    refresh();
+    return () => window.removeEventListener('pikipick:reward-animation-updated', refresh);
+  }, []);
+  // Reserve a real slot for the incoming badge even when more than three
+  // were granted together. Don't display the rest before their flight.
+  const incoming = pending.map(slug => badgeArtworkByRuleSlug.get(slug)).find(Boolean);
+  const slots = earnedArtworks.filter(artwork => !pending.includes(artwork.ruleSlug));
+  if (incoming) slots.push(incoming);
   return <button type="button" className="lxp-secret__badge-book" onClick={onOpen} aria-label="나의 마법 배지 도감 열기">
-    <span className="lxp-secret__badge-book-art" aria-hidden="true"><img src={secretLandAssets.badgeBook} alt="" />{earnedArtworks.slice(0, 3).map((artwork, index) => <img key={artwork.ruleSlug} className={'lxp-secret__book-earned-badge lxp-secret__book-earned-badge--' + (index + 1)} src={artwork.imageUrl} alt="" />)}</span>
+    <span className="lxp-secret__badge-book-art" aria-hidden="true"><img src={secretLandAssets.badgeBook} alt="" />{slots.slice(-3).map((artwork, index) => <img key={artwork.ruleSlug} className={'lxp-secret__book-earned-badge lxp-secret__book-earned-badge--' + (index + 1)} src={artwork.imageUrl} alt="" style={artwork === incoming ? { opacity: 0 } : undefined} />)}</span>
     <span className="lxp-secret__badge-book-copy"><strong>나의 마법 배지 도감</strong><small>보물 이야기를 펼쳐 봐요</small></span>
   </button>;
 }
@@ -1252,6 +1269,7 @@ function UnlockGoalCard() {
     const onThemeUnlocked = (event: Event) => {
       const detail = (event as CustomEvent<{ label?: string }>).detail;
       setStatus({ kind: 'travelling', themeName: detail?.label || '새로운 테마' });
+      if (arrivedTimer !== undefined) window.clearTimeout(arrivedTimer);
     };
     const onAutoWalkArrived = (event: Event) => {
       const detail = (event as CustomEvent<{ label?: string }>).detail;
@@ -1368,9 +1386,13 @@ export function LxpSecretLandDashboard({ successCount, partyCount, roundCount, o
     };
   }, []);
   const orderedEarned = useMemo(() => {
-    const earnedSlugs = new Set((rewardSnapshot?.badges ?? []).map(badge => badge.slug));
-    return badgeArtworkCatalog.filter(artwork => earnedSlugs.has(artwork.ruleSlug));
+    const earnedAt = new Map((rewardSnapshot?.badges ?? [])
+      .filter(badge => badge.earned_at)
+      .map(badge => [badge.slug, Date.parse(badge.earned_at!)]));
+    return badgeArtworkCatalog.filter(artwork => earnedAt.has(artwork.ruleSlug))
+      .sort((left, right) => (earnedAt.get(left.ruleSlug) ?? 0) - (earnedAt.get(right.ruleSlug) ?? 0));
   }, [rewardSnapshot]);
+  const firstThemeUnlocked = rewardSnapshot?.themes?.some(theme => theme.theme_order === 1 && theme.unlocked) ?? false;
   useEffect(() => {
     let active = true;
     void import('./SecretLandPhaserScene').then(module => {
@@ -1379,6 +1401,9 @@ export function LxpSecretLandDashboard({ successCount, partyCount, roundCount, o
     return () => { active = false; };
   }, []);
   return <div className={`lxp-secret lxp-secret--phaser-world${rewardDebug ? ' lxp-secret--reward-debug' : ''}`}>
+    <FirstRewardTutorial hasRewards={orderedEarned.length > 0 || hasQueuedArtwork()} />
+    <FirstThemeUnlockTutorial hasRewards={orderedEarned.length > 0} firstThemeUnlocked={firstThemeUnlocked} />
+    {rewardDebug && <RewardInteractionReview />}
     <div className="lxp-secret__top">
         <section className="lxp-secret__treasure-display" aria-label="내 보물">
           <span className="lxp-secret__treasure-art-slot" aria-hidden="true"><TreasureAttraction /></span>
@@ -1391,7 +1416,7 @@ export function LxpSecretLandDashboard({ successCount, partyCount, roundCount, o
         ? <PhaserWorld embedded openOverlay={openOverlay} closeOverlay={closeOverlay} />
         : <div className="lxp-secret__map-loading" role="status">탐험길을 불러오고 있어요.</div>}
     </section>
-    <div className="lxp-secret__bottom"><UnlockGoalCard /><PlayMemoryCard successCount={successCount} roundCount={roundCount} /></div>
+    <div className="lxp-secret__bottom"><UnlockGoalCard /><PlayMemoryCard successCount={successCount} roundCount={roundCount} hasBadge={orderedEarned.length > 0} /></div>
   </div>;
 }
 

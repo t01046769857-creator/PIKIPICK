@@ -5,6 +5,7 @@ import { gridLine, gridPointFromClientPosition, type GridPoint } from '../creati
 import { readCreativeArtworks, writeCreativeArtworks } from '../creative/serializer';
 import { useCreativeDocument } from '../creative/useCreativeDocument';
 import { learningRecordingService } from '../game/learning/learningApiRecorder';
+import { audioManager } from '../game/audioManager';
 import { CreativeSceneArtwork } from './CreativeSceneArtwork';
 import { CreativeSceneEditor } from './CreativeSceneEditor';
 import type { CreativeActivityKind, CreativeArtwork, CreativeDocument, CreativeSceneDocument, NumberPaintDocument } from '../creative/types';
@@ -212,6 +213,7 @@ export function ImaginationExpressionPlay({ onBack, onMenuStateChange, registerB
     const next = updateArtworkCollection(artworksRef.current, artwork);
     if (!writeCreativeArtworks(next)) return false;
     artworksRef.current = next;
+    void audioManager.play(artwork.status === 'completed' ? 'playComplete' : 'sparkle');
     setArtworks(next);
     const contentCount = artwork.document.kind === 'number-paint'
       ? artwork.document.cells.filter(cell => cell.color !== null).length

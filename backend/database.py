@@ -30,13 +30,14 @@ def log_failure(error: Exception):
 
 
 class Database:
-    def __init__(self, settings: Settings | None = None, *, engine: Engine | None = None):
+    def __init__(self, settings: Settings | None = None, *, engine: Engine | None = None,
+                 credential_role: str = "runtime"):
         self.settings = settings
         self.engine = engine
         self.configuration_error: ConfigurationError | None = None
         if engine is None:
             try:
-                self.settings = settings or Settings.from_env()
+                self.settings = settings or Settings.from_env(database_role=credential_role)
                 ca = self.settings.validate_database()
                 context = None
                 if ca:
@@ -61,6 +62,11 @@ class Database:
                 if settings is None and os.getenv('PIKIPICK_ENV', '').strip():
                     raise ConfigurationError('Selected database profile is invalid') from None
                 self.configuration_error = ConfigurationError("Database configuration or CA certificate is incomplete or invalid")
+        if self.engine is not None and self.settings is not None:
+            # Record provenance is selected by trusted server configuration,
+            # never by a request field. Isolated review servers set their own
+            # explicit engine marker and do not inherit production settings.
+            self.engine._pikipick_data_origin = self.settings.data_origin
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False) if self.engine else None
 
     def require_engine(self) -> Engine:

@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import os
 from datetime import timedelta
+from uuid import uuid4
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -67,8 +68,123 @@ def _seed_review_relationships(database):
         db.commit()
 
 
+def _seed_reward_review_profile(app):
+    """Earn the unlock fixture through validated service APIs, never reward-table inserts."""
+    from contextlib import nullcontext
+    from fastapi.testclient import TestClient
+    from backend.learning_validation import GAME_RULES, expected_answer
+
+    profile = next(item for item in REVIEW_PROFILES if item["key"] == "unlocked")
+    player_id = profile["player_id"]
+    with nullcontext(TestClient(app)) as client:
+        login = client.post("/api/teacher/auth/login", json={
+            "email": REVIEW_TEACHER_EMAIL, "password": REVIEW_TEACHER_PASSWORD})
+        if login.status_code != 200:
+            raise RuntimeError("Could not authenticate reward review fixture")
+        teacher_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        def start(slug: str, mode: str):
+            lease = client.post(f"/api/teacher/children/{player_id}/institution-play",
+                                json={}, headers=teacher_auth)
+            if lease.status_code != 200:
+                raise RuntimeError("Could not issue reward fixture play lease")
+            token = uuid4().hex + uuid4().hex
+            response = client.post("/api/sessions", json={
+                "activity_slug": slug, "activity_version": "1.0.0",
+                "client_session_id": str(uuid4()), "player_id": player_id,
+                "session_token": token, "mode": mode,
+                "institution_play_token": lease.json()["institution_play_token"],
+            })
+            if response.status_code != 201:
+                raise RuntimeError(f"Could not create reward fixture session: {response.text}")
+            return response.json()
+
+        def send(session, sequence: int, kind: str, *, success=None, details=None):
+            payload = {"client_event_id": str(uuid4()), "sequence": sequence,
+                       "event_type": kind, "occurred_at": "2026-12-14T00:00:00Z",
+                       "details": details or {}}
+            if success is not None:
+                payload.update(round_index=sequence, success=success)
+            response = client.post(f"/api/sessions/{session['id']}/events", json=payload,
+                                   headers={"Authorization": f"Bearer {session['session_token']}"})
+            if response.status_code != 201:
+                raise RuntimeError(f"Reward fixture event was rejected: {response.text}")
+            return response.json()
+
+        modes = {"muk-jji-ppa": "ATTACK", "finger-count": "COUNT",
+                 "number-play": "ADD", "pattern-order": "PATTERN"}
+        prefixes = {"muk-jji-ppa": "muk", "finger-count": "count",
+                    "number-play": "number", "pattern-order": "pattern"}
+        for slug, mode in modes.items():
+            first = start(slug, mode)
+            first_sequence = 1
+            answer, options = expected_answer(slug, 1, 99)
+            rule_id = GAME_RULES[slug][1][0]
+            common = {"problem_id": f"{prefixes[slug]}-1-99", "level": 1, "rule_id": rule_id,
+                      "used_hint": False, "touch_events": 0}
+            send(first, first_sequence, "round_result", success=False,
+                 details={**common, "selected_answer": next(value for value in options if value != answer),
+                          "attempt_index": 1})
+            first_sequence += 1
+            send(first, first_sequence, "round_result", success=True,
+                 details={**common, "selected_answer": answer, "attempt_index": 2})
+            first_sequence += 1
+            for level, rule_id in enumerate(GAME_RULES[slug][1], start=1):
+                for index in range(3):
+                    answer, _ = expected_answer(slug, level, index)
+                    send(first, first_sequence, "round_result", success=True, details={
+                        "problem_id": f"{prefixes[slug]}-{level}-{index}", "level": level,
+                        "rule_id": rule_id, "used_hint": False, "touch_events": 0,
+                        "selected_answer": answer, "attempt_index": first_sequence})
+                    first_sequence += 1
+            send(first, first_sequence, "session_ended")
+
+            second = start(slug, mode)
+            answer, _ = expected_answer(slug, 1, 99)
+            send(second, 1, "round_result", success=True, details={
+                **common, "selected_answer": answer, "attempt_index": 1})
+            send(second, 2, "session_ended")
+            third = start(slug, mode)
+            send(third, 1, "session_ended")
+
+        for mode, rounds_for_mode in {
+            "WIN": (("ROCK", "ROCK", False), ("ROCK", "SCISSORS", True),
+                    ("SCISSORS", "PAPER", True), ("PAPER", "ROCK", True)),
+            "LOSE": (("ROCK", "PAPER", True), ("SCISSORS", "ROCK", True),
+                     ("PAPER", "SCISSORS", True)),
+            "DRAW": (("PAPER", "PAPER", True), ("ROCK", "ROCK", True)),
+        }.items():
+            session = start("rock-paper-scissors", mode)
+            for sequence, (player_gesture, opponent, success) in enumerate(rounds_for_mode, start=1):
+                send(session, sequence, "round_result", success=success, details={
+                    "mode": mode, "player": player_gesture, "opponent": opponent})
+            send(session, len(rounds_for_mode) + 1, "session_ended")
+
+        expression = start("imagination-expression", "CREATE")
+        for sequence, activity_id in enumerate(("number-paint", "magic-garden", "block-workshop"), start=1):
+            send(expression, sequence, "creative_activity_started", details={"activity_id": activity_id})
+        send(expression, 4, "creative_work_saved", details={
+            "activity_id": "number-paint", "work_id": "review-fixture-work",
+            "revision": 1, "status": "draft", "content_count": 1})
+        send(expression, 5, "session_ended")
+
+        result = client.get(f"/api/sessions/{expression['id']}/rewards",
+                            headers={"Authorization": f"Bearer {expression['session_token']}"})
+        if result.status_code != 200 or result.json().get("earned_badge_count") != 70:
+            raise RuntimeError("Reward fixture did not earn all 70 active badges via service APIs")
+        unlocked = [theme for theme in result.json()["themes"] if theme["unlocked"]]
+        if len(unlocked) != 5 or [theme["required_badges"] for theme in result.json()["themes"]] != [4, 8, 11, 21, 34]:
+            raise RuntimeError("Reward fixture theme thresholds do not match the approved 4/8/11/21/34 policy")
+    client.close()
+
+
 def build_app(reward_scenario=False, production_profile=False, teacher_scenario=False,
-              external_books=False, local_rag=False, review_scenario=False):
+              external_books=False, local_rag=False, review_scenario=False, daily_review=False,
+              phase01_review=False):
+    if daily_review and not review_scenario:
+        raise RuntimeError('Daily review requires assigned-child review fixtures')
+    if phase01_review and (not review_scenario or daily_review):
+        raise RuntimeError('Phase 01 review requires assigned-child fixtures and cannot mount the legacy daily API')
     if review_scenario and teacher_scenario:
         raise RuntimeError("Review mode uses startup assignments, not the teacher fixture endpoint")
     requested = os.environ.get("PIKIPICK_TEST_DATABASE_URL", "sqlite://")
@@ -94,7 +210,8 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
         connection.execute("PRAGMA foreign_keys=ON")
 
     apply_migrations(engine, include_lms=True, include_manager_home=True,
-                     include_legacy_institution=True, include_rewards=True)
+                     include_legacy_institution=True, include_rewards=True,
+                     include_phase01=phase01_review)
     seed_activities(engine)
     seed_learning_activities(engine, activate=True)
     seed_expression_activity(engine, activate=True)
@@ -111,14 +228,18 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
     runtime_settings = settings.Settings(
         profile="production" if production_profile else "development",
         guest_auth_secret="isolated-production-profile-secret-0123456789",
+        data_origin="synthetic",
         data4library_api_key=os.environ.get("DATA4LIBRARY_API_KEY", "") if external_books else "",
         cors_origins=('http://localhost:5181', 'http://127.0.0.1:5181',
-                      'http://localhost:5182', 'http://localhost:5173', 'http://127.0.0.1:5173'),
+                      'http://localhost:5182', 'http://127.0.0.1:5182', 'http://localhost:5173', 'http://127.0.0.1:5173'),
     )
     database = Database(settings=runtime_settings, engine=engine)
     app = create_app(database)
     if review_scenario:
         _seed_review_relationships(database)
+    if daily_review:
+        from backend.daily_play_isolated_api import mount_daily_review
+        mount_daily_review(app, database)
 
     @app.get('/__isolated_identity')
     def isolated_identity():
@@ -127,7 +248,8 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
         return {'mode': 'isolated-memory-v1', 'database': 'sqlite-memory',
                 'reward_scenario': reward_scenario,
                 'teacher_scenario': teacher_scenario, 'external_books': external_books,
-                'local_rag': local_rag, 'review_scenario': review_scenario,
+                'local_rag': local_rag, 'review_scenario': review_scenario, 'daily_review': daily_review,
+                'phase01_review': phase01_review,
                 'profile': 'production' if production_profile else 'development'}
 
     @app.get('/api/__isolated/review/profiles')
@@ -155,8 +277,14 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
                     PlayerThemeUnlock.theme_rule_id == ThemeUnlockRule.id,
                 ).where(PlayerThemeUnlock.player_id == player_id).order_by(
                     ThemeUnlockRule.theme_slug)).all()
+                displayed_profile = dict(profile)
+                if profile["key"] == "unlocked" and not reward_scenario:
+                    displayed_profile.update(
+                        label="보상 검수 준비 필요",
+                        description="보상 시나리오가 비활성화되어 지급된 보상 기록이 없습니다. 전체 해금 검수 환경이 아닙니다.",
+                    )
                 profiles.append({
-                    **profile,
+                    **displayed_profile,
                     "age_band": player.age_band,
                     "badge_count": badge_count,
                     "unlocked_themes": unlocked_themes,
@@ -255,6 +383,8 @@ def build_app(reward_scenario=False, production_profile=False, teacher_scenario=
             return JSONResponse(status_code=403, content={"detail": "disabled in isolated test"})
         return await call_next(request)
     app.add_middleware(SerializeSQLiteRequests)
+    if review_scenario and reward_scenario:
+        _seed_reward_review_profile(app)
     return app
 
 
@@ -264,20 +394,25 @@ def main():
     parser.add_argument("--teacher-scenario", action="store_true", help="enable disposable teacher relationship fixture")
     parser.add_argument("--review-scenario", action="store_true",
                         help="seed two disposable assigned children for the authenticated review launcher")
+    parser.add_argument("--daily-review", action="store_true", help="enable experimental daily plan schema and teacher API")
+    parser.add_argument("--phase01-review", action="store_true",
+                        help="enable the formal daily API and 0006 tables in this disposable in-memory SQLite fixture")
     parser.add_argument("--external-books", action="store_true",
                         help="pass DATA4LIBRARY_API_KEY explicitly to the isolated book API client")
     parser.add_argument("--local-rag", action="store_true",
                         help="enable read-only local RAG search without enabling indexing")
     parser.add_argument("--production-profile", action="store_true",
                         help="apply production authentication rules to this in-memory SQLite fixture")
-    parser.add_argument("--port", type=int, choices=(8011, 8012), default=8011,
-                        help="8012 is reserved for disposable automated tests")
+    parser.add_argument("--port", type=int, choices=(8011, 8012, 8013, 8014, 8015), default=8011,
+                        help="8011/8012 keep existing review servers; 8013+ are separate Phase 01 fixtures")
     args = parser.parse_args()
+    if args.phase01_review and args.port not in (8013, 8014, 8015):
+        parser.error("--phase01-review uses a separate disposable Phase 01 test server")
     import uvicorn
     print(f"ISOLATED TEST: in-memory SQLite, profile={'production' if args.production_profile else 'development'}, 127.0.0.1:{args.port}; data is lost on exit", flush=True)
     uvicorn.run(build_app(args.reward_scenario, args.production_profile,
                           args.teacher_scenario, args.external_books, args.local_rag,
-                          args.review_scenario),
+                          args.review_scenario, args.daily_review, args.phase01_review),
                 host="127.0.0.1", port=args.port, workers=1)
 
 

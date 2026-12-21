@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from sqlalchemy import func, inspect, select
+from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -29,10 +29,12 @@ from .models import (Activity, ActivityVersion, EnrolledChild, HomeRecordAccessG
                      PlayEvent, Player, PlaySession, PlaySessionContext,
                      TeacherAccount, TeacherAuthSession, TeacherChildAssignment,
                      TeacherInstitutionMembership, utcnow)
-from .reward_service import mark_theme_discovered, reconcile_rewards, reward_snapshot
+from .reward_service import mark_theme_discovered, reward_snapshot
 from .creative_events import CREATIVE_EVENT_TYPES, EXPRESSION_ACTIVITY_SLUG, valid_creative_event
-from .schemas import EventCreate, InstitutionPlayLeaseCreate, RagPlayAnalysis, RagSearch, SessionCreate, TeacherLogin
+from .schemas import (EventCreate, InstitutionPlayHandoffRequest, InstitutionPlayLeaseCreate,
+                      InstitutionPlayHandoffResponse, RagPlayAnalysis, RagSearch, SessionCreate, TeacherLogin)
 from .settings import ConfigurationError, Settings
+from .play_policy import effective_activity_config
 
 logger = logging.getLogger("pikipick.api")
 
@@ -41,6 +43,13 @@ FRONTEND_DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 def timestamp(value: datetime | None):
     return value.replace(tzinfo=timezone.utc).isoformat() if value else None
+
+
+def public_plan_configuration(value):
+    if not isinstance(value, dict):
+        return value
+    return {key: item for key, item in value.items()
+            if key not in {'_institution_handoff', '_institution_handoff_grant'}}
 
 
 def hash_token(token: str):
@@ -288,6 +297,182 @@ def require_legacy_institution_schema(db: Session):
         raise HTTPException(503, "Institution play is not enabled for this database")
 
 
+def teacher_execution_evidence(db: Session, session_ids: list[str], versions: dict, activities: dict):
+    """Read plan execution facts from the existing Phase 01 schema when present."""
+    required = {'phase01_plans', 'phase01_plan_versions', 'phase01_plan_items',
+                'phase01_item_sessions', 'phase01_logical_rounds', 'phase01_round_attempts'}
+    existing = set(inspect(db.get_bind()).get_table_names())
+    if not required.issubset(existing):
+        return {'available': False, 'items': []}
+    if not session_ids:
+        return {'available': True, 'items': []}
+
+    from .phase01_models import attempts, item_sessions, items, plans, revisions, rounds
+    from .phase01_repository import plan_round_limit
+
+    links = db.execute(select(
+        items.c.id.label('item_id'), items.c.activity_version_id, items.c.position,
+        items.c.origin, items.c.configuration, items.c.status,
+        revisions.c.version.label('plan_version'), plans.c.id.label('plan_id'),
+        plans.c.local_date, plans.c.data_origin, item_sessions.c.session_id,
+    ).select_from(items.join(revisions, revisions.c.id == items.c.plan_version_id)
+        .join(plans, plans.c.id == revisions.c.plan_id)
+        .join(item_sessions, item_sessions.c.item_id == items.c.id))
+        .where(item_sessions.c.session_id.in_(session_ids))).mappings().all()
+    if not links:
+        return {'available': True, 'items': []}
+
+    by_item: dict[str, dict] = {}
+    item_sessions_by_item: dict[str, set[str]] = {}
+    for row in links:
+        item_id = row['item_id']
+        version = versions.get(row['activity_version_id'])
+        activity = activities.get(version.activity_id) if version else None
+        config = row['configuration'] if isinstance(row['configuration'], dict) else {}
+        evidence = by_item.setdefault(item_id, {
+            'plan_id': row['plan_id'], 'plan_version': row['plan_version'],
+            'plan_date': row['local_date'].isoformat(), 'data_origin': row['data_origin'],
+            'item_id': item_id, 'position': row['position'], 'origin': row['origin'],
+            'activity_slug': activity.slug if activity else 'unknown',
+            'activity_title': activity.title if activity else 'Unknown activity',
+            'status': row['status'], 'confirmed_rounds': plan_round_limit(config),
+            'completed_rounds': 0, 'remaining_rounds': None,
+            'attempt_count': 0, 'attempt_interval_ms_total': None,
+            'independent_attempt_count': 0, 'help_assisted_attempt_count': 0,
+            'unclassified_attempt_count': 0,
+            'round_active_elapsed_ms': None, 'timed_round_count': 0,
+            'unmeasured_round_count': 0, 'time_measurement': 'unavailable',
+            'hint_round_count': 0, 'answer_revealed_round_count': 0,
+            'support_event_count': 0, 'timed_help_event_count': 0,
+            'decisions': [], 'recommendation': None,
+        })
+        item_sessions_by_item.setdefault(item_id, set()).add(row['session_id'])
+        evidence['_configuration'] = config
+
+    item_ids = list(by_item)
+    round_rows = db.execute(select(rounds.c.id, rounds.c.item_id, rounds.c.ordinal, rounds.c.state)
+        .where(rounds.c.item_id.in_(item_ids))).mappings().all()
+    round_to_item = {row['id']: row['item_id'] for row in round_rows}
+    rounds_by_item: dict[str, list] = {item_id: [] for item_id in item_ids}
+    for row in round_rows:
+        rounds_by_item[row['item_id']].append(row)
+
+    active_by_round: dict[str, int] = {}
+    attempt_intervals: dict[str, int] = {}
+    attempt_interval_counts: dict[str, int] = {}
+    attempt_counts: dict[str, int] = {}
+    attempt_evidence: dict[str, list[tuple[str, str, int | None, dict]]] = {item_id: [] for item_id in item_ids}
+    hinted_rounds: dict[str, set[str]] = {item_id: set() for item_id in item_ids}
+    revealed_rounds: dict[str, set[str]] = {item_id: set() for item_id in item_ids}
+    attempted = db.execute(select(
+        rounds.c.id.label('round_id'), rounds.c.item_id, PlayEvent.session_id,
+        PlayEvent.sequence, PlayEvent.duration_ms, PlayEvent.details,
+    ).select_from(attempts.join(rounds, rounds.c.id == attempts.c.round_id)
+        .join(PlayEvent, PlayEvent.id == attempts.c.event_id))
+        .where(rounds.c.item_id.in_(item_ids))).mappings().all()
+    for row in attempted:
+        item_id, round_id = row['item_id'], row['round_id']
+        if row['session_id'] not in item_sessions_by_item.get(item_id, set()):
+            continue
+        attempt_counts[item_id] = attempt_counts.get(item_id, 0) + 1
+        interval = row['duration_ms']
+        if type(interval) is int and interval >= 0:
+            attempt_intervals[item_id] = attempt_intervals.get(item_id, 0) + interval
+            attempt_interval_counts[item_id] = attempt_interval_counts.get(item_id, 0) + 1
+        details = row['details'] if isinstance(row['details'], dict) else {}
+        attempt_evidence[item_id].append((row['session_id'], round_id, row['sequence'], details))
+        active = details.get('round_active_elapsed_ms')
+        if type(active) is int and 0 <= active <= 2147483647:
+            active_by_round[round_id] = max(active_by_round.get(round_id, 0), active)
+        if details.get('used_hint') is True or details.get('help_stage') in ('hint', 'answer_revealed'):
+            hinted_rounds[item_id].add(round_id)
+        if details.get('help_stage') == 'answer_revealed':
+            revealed_rounds[item_id].add(round_id)
+
+    support_events = db.scalars(select(PlayEvent).where(
+        PlayEvent.session_id.in_(session_ids), PlayEvent.event_type == 'support_interaction'
+    )).all()
+    support_event_counts: dict[str, int] = {}
+    timed_help_counts: dict[str, int] = {}
+    actual_support_sequences: dict[tuple[str, str], list[int]] = {}
+    for event in support_events:
+        details = event.details if isinstance(event.details, dict) else {}
+        round_id = details.get('round_id')
+        item_id = round_to_item.get(round_id) if isinstance(round_id, str) else None
+        if item_id is None or event.session_id not in item_sessions_by_item.get(item_id, set()):
+            continue
+        support_event_counts[item_id] = support_event_counts.get(item_id, 0) + 1
+        kind = details.get('kind')
+        if kind in ('hint_shown', 'answer_revealed'):
+            actual_support_sequences.setdefault((event.session_id, round_id), []).append(event.sequence)
+        if kind in ('hint_shown', 'answer_revealed'):
+            hinted_rounds[item_id].add(round_id)
+        if kind == 'answer_revealed':
+            revealed_rounds[item_id].add(round_id)
+        if kind in ('time_help_emphasis', 'time_help_prompt'):
+            timed_help_counts[item_id] = timed_help_counts.get(item_id, 0) + 1
+        active = details.get('active_elapsed_ms')
+        if type(active) is int and 0 <= active <= 2147483647:
+            active_by_round[round_id] = max(active_by_round.get(round_id, 0), active)
+
+    for item_id, rows in attempt_evidence.items():
+        for session_id, round_id, sequence, details in rows:
+            support_before = (sequence is not None and any(
+                support_sequence < sequence
+                for support_sequence in actual_support_sequences.get((session_id, round_id), ())))
+            explicitly_helped = (details.get('used_hint') is True
+                or details.get('help_stage') in ('hint', 'answer_revealed'))
+            if support_before or explicitly_helped:
+                by_item[item_id]['help_assisted_attempt_count'] += 1
+            elif details.get('used_hint') is False:
+                by_item[item_id]['independent_attempt_count'] += 1
+            else:
+                by_item[item_id]['unclassified_attempt_count'] += 1
+
+    for item_id, evidence in by_item.items():
+        config = evidence.pop('_configuration')
+        item_rounds = rounds_by_item[item_id]
+        completed = sum(row['state'] == 'completed' for row in item_rounds)
+        target = evidence['confirmed_rounds']
+        evidence['completed_rounds'] = completed
+        if target is not None and completed <= target:
+            evidence['remaining_rounds'] = target - completed
+        timed = [row for row in item_rounds if row['id'] in active_by_round]
+        if timed:
+            evidence['round_active_elapsed_ms'] = sum(active_by_round[row['id']] for row in timed)
+            evidence['timed_round_count'] = len(timed)
+            evidence['unmeasured_round_count'] = max(0, len(item_rounds) - len(timed))
+            evidence['time_measurement'] = ('checkpointed_foreground_partial'
+                if evidence['unmeasured_round_count'] else 'checkpointed_foreground')
+        evidence['attempt_count'] = attempt_counts.get(item_id, 0)
+        evidence['attempt_interval_ms_total'] = (attempt_intervals[item_id]
+            if attempt_interval_counts.get(item_id, 0) else None)
+        evidence['hint_round_count'] = len(hinted_rounds[item_id])
+        evidence['answer_revealed_round_count'] = len(revealed_rounds[item_id])
+        evidence['support_event_count'] = support_event_counts.get(item_id, 0)
+        evidence['timed_help_event_count'] = timed_help_counts.get(item_id, 0)
+        history = config.get('decision_history', [])
+        candidates = list(history) if isinstance(history, list) else []
+        for key in ('first_problem', 'current_problem'):
+            decision = config.get(key)
+            if isinstance(decision, dict) and decision.get('decision_id'):
+                if not any(isinstance(item, dict) and item.get('decision_id') == decision.get('decision_id')
+                           for item in candidates):
+                    candidates.append(decision)
+        evidence['decisions'] = [{key: value.get(key) for key in
+            ('decision_id', 'round_ordinal', 'level', 'problem_index', 'policy_version',
+             'applied', 'applied_event_id') if key in value}
+            for value in candidates if isinstance(value, dict) and value.get('decision_id')]
+        evidence['decisions'].sort(key=lambda decision: decision['round_ordinal']
+                                   if type(decision.get('round_ordinal')) is int else float('inf'))
+        recommendation = config.get('review_recommendation')
+        if isinstance(recommendation, dict):
+            evidence['recommendation'] = {key: recommendation.get(key) for key in
+                ('policy_version', 'reason', 'recommended_level', 'round_limit', 'applied')
+                if key in recommendation}
+    return {'available': True, 'items': sorted(by_item.values(), key=lambda item: (item['plan_date'], item['position']))}
+
+
 def teacher_dashboard_output(db: Session, player: Player, days: int, environment: str = 'INSTITUTION'):
     since = utcnow() - timedelta(days=days)
     # LMS deliberately sees only server-issued institution play, never HOME or
@@ -352,17 +537,13 @@ def teacher_dashboard_output(db: Session, player: Player, days: int, environment
                     "target_choices": target_choices, "target_misses": attempts - target_choices,
                     "retry_count": None, "retry_supported": False},
         "activities": sorted(activity_summary.values(), key=lambda item: item["attempts"], reverse=True),
+        "execution_evidence": teacher_execution_evidence(db, session_ids, versions, activities),
         "content_metrics": content_metrics,
         "trend": [daily[key] for key in sorted(daily)], "recent_sessions": recent[:20],
         "recommendations": recommendations,
         "recommendation_basis": recommendation_plan["reason"],
         "book_recommendation_topic": recommendation_plan["book_topic"],
         "book_recommendations": {"status": "unavailable", "reason": "도서관 정보나루 API 승인 전에는 실제 도서를 추천하지 않습니다."}}
-
-
-def matching_event(existing: PlayEvent, payload: EventCreate):
-    return all(getattr(existing, key) == value for key, value in payload.model_dump().items()
-               if key != "client_event_id")
 
 
 from .learning_validation import LearningValidationError, GAME_RULES, validate_learning_round
@@ -379,6 +560,8 @@ def version_config(version: ActivityVersion):
 
 def validate_event(payload: EventCreate, session: PlaySession, activity: Activity, version: ActivityVersion):
     config = version_config(version)
+    if payload.event_type == 'support_interaction':
+        raise HTTPException(422, 'Use the planned-round support contract for support interactions')
     if payload.event_type not in config.get("event_types", [payload.event_type]):
         raise HTTPException(422, "Event type is not enabled for this activity version")
     if payload.event_type in CREATIVE_EVENT_TYPES:
@@ -417,12 +600,20 @@ def validate_event(payload: EventCreate, session: PlaySession, activity: Activit
         return
     if activity.slug == "rock-paper-scissors" and payload.event_type == "round_result":
         detail = payload.details
+        allowed_detail_fields = {"mode", "player", "opponent", "success_count", "party_count", "used_hint"}
+        if set(detail) - allowed_detail_fields:
+            raise HTTPException(422, "Round details contain unsupported fields")
         gestures = {"ROCK", "SCISSORS", "PAPER"}
         player, opponent = detail.get("player"), detail.get("opponent")
         if not isinstance(player, str) or not isinstance(opponent, str) or player not in gestures or opponent not in gestures:
             raise HTTPException(422, "A round needs valid player and opponent gestures")
         if detail.get("mode") != session.mode or payload.round_index is None:
             raise HTTPException(422, "Round mode and index must match the session")
+        if any(key in detail and (type(detail[key]) is not int or detail[key] < 0)
+               for key in ("success_count", "party_count")):
+            raise HTTPException(422, "Round counters are invalid")
+        if "used_hint" in detail and type(detail["used_hint"]) is not bool:
+            raise HTTPException(422, "Hint flag must be boolean")
         win = {"ROCK": "SCISSORS", "SCISSORS": "PAPER", "PAPER": "ROCK"}[player] == opponent
         expected = win if session.mode == "WIN" else player != opponent and not win if session.mode == "LOSE" else player == opponent
         if payload.success is not expected:
@@ -453,8 +644,8 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
     request_limits = defaultdict(deque)
     application.add_middleware(CORSMiddleware,
         allow_origins=list((db_service.settings or Settings()).cors_origins),
-        allow_credentials=True, allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization"])
+        allow_credentials=True, allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", "X-Institution-Play-Token"])
 
     @application.exception_handler(RequestValidationError)
     async def validation_error(_request, error):
@@ -527,7 +718,7 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         if length and (not length.isdigit() or int(length) > 32768):
             return JSONResponse(status_code=413, content={"detail": "Request body exceeds 32 KiB"})
         # Content-Length가 없는 청크 요청도 제한한다.
-        if request.method == "POST":
+        if request.method in {"POST", "PUT"}:
             body = bytearray()
             async for chunk in request.stream():
                 body.extend(chunk)
@@ -542,6 +733,18 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         db_service.require_engine()
         with db_service.session_factory() as session:
             yield session
+
+    # The source label is server-controlled; review requests cannot claim to be
+    # real records or supply their own label. Shared-DB synthetic fixtures need
+    # a separate trusted provisioning mechanism before they can be enabled.
+    from .phase01_api import create_router as create_daily_router
+    engine = db_service.engine
+    configured_origin = getattr(engine, '_pikipick_data_origin', None)
+    source = (configured_origin if configured_origin in {'actual', 'synthetic'} else
+              'synthetic' if engine is not None and engine.dialect.name == 'sqlite'
+              and engine.url.database in (None, '', ':memory:') else 'actual')
+    application.include_router(create_daily_router(get_db, authorize_teacher,
+        authorize_institution_child, active_institution_lease, hash_token, source))
 
     @application.get("/health")
     def health():
@@ -560,7 +763,7 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         activities = db.scalars(select(Activity).where(Activity.is_active.is_(True)).order_by(Activity.slug)).all()
         return {"activities": [{"id": activity.id, "slug": activity.slug, "title": activity.title,
             "description": activity.description, "versions": [{"id": version.id, "version": version.version,
-                "config": version.config} for version in db.scalars(select(ActivityVersion).where(
+                "config": effective_activity_config(activity.slug, version.config)} for version in db.scalars(select(ActivityVersion).where(
                     ActivityVersion.activity_id == activity.id, ActivityVersion.is_active.is_(True)).order_by(ActivityVersion.created_at.desc()))]}
             for activity in activities]}
 
@@ -619,6 +822,16 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         db.commit()
         return {"access_token": raw_token, "token_type": "Bearer", "expires_at": timestamp(expires_at),
                 "teacher": {"role": teacher.role}}
+
+    @application.post("/api/teacher/auth/logout", status_code=204)
+    def teacher_logout(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+        # Revoke only the presented teacher-auth session. Institution play leases
+        # are separate capabilities and are intentionally not modified here.
+        token = authorization[7:] if authorization and authorization.startswith("Bearer ") else ""
+        if token:
+            db.execute(delete(TeacherAuthSession).where(TeacherAuthSession.token_hash == hash_token(token)))
+            db.commit()
+        return Response(status_code=204)
 
     @application.get("/api/teacher/me")
     def teacher_me(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
@@ -708,6 +921,10 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
 
     @application.post("/api/sessions", status_code=201)
     def create_session(payload: SessionCreate, request: Request, response: Response, db: Session = Depends(get_db)):
+        planned = payload.plan_id is not None or payload.plan_item_id is not None
+        if planned and (payload.plan_id is None or payload.plan_item_id is None or not payload.institution_play_token
+                        or payload.player_id is None or not payload.session_token):
+            raise HTTPException(422, 'Planned sessions require plan, item, player and both tokens')
         if db_service.settings and db_service.settings.profile in {"production", "test"} and not payload.institution_play_token:
             guest_id = verify_guest_token(request.cookies.get(GUEST_COOKIE), db_service.settings.guest_auth_secret)
             if guest_id is None:
@@ -715,19 +932,17 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
             if payload.player_id is not None and str(payload.player_id) != guest_id:
                 raise HTTPException(403, "Player identity does not match the guest session")
             payload.player_id = UUID(guest_id)
-        existing = db.scalar(select(PlaySession).where(PlaySession.client_session_id == str(payload.client_session_id)))
-        if existing:
-            if not payload.session_token or not hmac.compare_digest(existing.token_hash, hash_token(payload.session_token)):
-                raise HTTPException(409, "Client session id already exists")
-            version = db.get(ActivityVersion, existing.activity_version_id)
-            activity = db.get(Activity, version.activity_id)
-            if (payload.mode != existing.mode or payload.activity_slug != activity.slug
-                or payload.details != existing.details
-                or payload.activity_version is not None and payload.activity_version != version.version
-                or payload.player_id is not None and str(payload.player_id) != existing.player_id):
-                raise HTTPException(409, "Session retry payload differs from the original")
+        from .phase01_repository import Phase01Conflict
+        from .play_execution_service import recover_session_start, persist_new_session_start
+        try:
+            recovered = recover_session_start(db, payload=payload, data_origin=source, hash_token=hash_token)
+        except Phase01Conflict as error:
+            raise HTTPException(409, str(error)) from None
+        if recovered:
             response.status_code = 200
-            return {**session_output(existing), "session_token": payload.session_token}
+            return {**session_output(recovered['session']), 'session_token': recovered['session_token'],
+                    **({'configuration': public_plan_configuration(recovered['configuration'])}
+                       if recovered['configuration'] is not None else {})}
         activity = db.scalar(select(Activity).where(Activity.slug == payload.activity_slug, Activity.is_active.is_(True)))
         if not activity:
             raise HTTPException(404, "Active activity not found")
@@ -751,72 +966,93 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         lease = active_institution_lease(db, payload.institution_play_token) if payload.institution_play_token else None
         if lease and payload.player_id is not None and str(payload.player_id) != lease.player_id:
             raise HTTPException(403, "Institution play token does not belong to this player")
-        player = db.get(Player, lease.player_id if lease else str(payload.player_id)) if (lease or payload.player_id) else None
-        if player is None:
-            player = Player(**({"id": str(payload.player_id)} if payload.player_id else {}), age_band=payload.age_band)
-            db.add(player)
-            db.flush()
-        token = payload.session_token or secrets.token_urlsafe(32)
-        session = PlaySession(client_session_id=str(payload.client_session_id), player_id=player.id,
-            activity_version_id=version.id, token_hash=hash_token(token), mode=payload.mode, details=payload.details)
-        db.add(session)
-        db.flush()
         if lease:
-            lease.status = "claimed"
-            db.add(PlaySessionContext(session_id=session.id, environment="INSTITUTION",
-                institution_id=lease.institution_id, institution_lease_id=lease.id))
-        elif legacy_schema:
-            db.add(PlaySessionContext(session_id=session.id, environment="HOME"))
-        db.commit()
-        return {**session_output(session), "session_token": token}
+            from .phase01_repository import Phase01Conflict
+            from .play_execution_service import validate_institution_lease_scope
+            try:
+                validate_institution_lease_scope(db, lease_id=lease.id, token_hash=lease.token_hash,
+                    planned=planned, plan_id=payload.plan_id, item_id=payload.plan_item_id,
+                    activity_version_id=version.id, data_origin=source)
+            except Phase01Conflict as error:
+                raise HTTPException(403, str(error)) from None
+        player = db.get(Player, lease.player_id if lease else str(payload.player_id)) if (lease or payload.player_id) else None
+        try:
+            created = persist_new_session_start(db, payload=payload, player=player, activity_version=version,
+                lease=lease, legacy_schema=legacy_schema, data_origin=source, hash_token=hash_token)
+        except Phase01Conflict as error:
+            raise HTTPException(409, str(error)) from None
+        except IntegrityError:
+            db.rollback()
+            # A concurrent retry can pass the initial lookup before the first
+            # request commits. Re-read after rollback and return the committed
+            # session when the capability and request payload match.
+            try:
+                recovered = recover_session_start(db, payload=payload, data_origin=source, hash_token=hash_token)
+            except Phase01Conflict:
+                recovered = None
+            if recovered:
+                response.status_code = 200
+                return {**session_output(recovered['session']), 'session_token': recovered['session_token'],
+                        **({'configuration': public_plan_configuration(recovered['configuration'])}
+                           if recovered['configuration'] is not None else {})}
+            raise HTTPException(409, 'Session start conflicted with another request; retry with the same client session id') from None
+        session = created['session']
+        return {**session_output(session), 'session_token': created['session_token'],
+                **({'configuration': public_plan_configuration(created['configuration'])}
+                   if created['configuration'] is not None else {})}
 
     @application.post("/api/sessions/{session_id}/events", status_code=201)
     def save_event(session_id: UUID, payload: EventCreate, response: Response,
                    authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
         session = authorize_session(db, session_id, authorization)
-        context = db.get(PlaySessionContext, session.id) if legacy_institution_schema_available(db) else None
-        if context and context.environment == "INSTITUTION":
-            lease = db.get(InstitutionPlayLease, context.institution_lease_id)
-            if lease is None or lease.status != "claimed" or lease.expires_at <= utcnow():
-                raise HTTPException(401, "Institution play session is no longer active")
         version = db.get(ActivityVersion, session.activity_version_id)
         activity = db.get(Activity, version.activity_id)
         validate_event(payload, session, activity, version)
-        existing = db.scalar(select(PlayEvent).where(PlayEvent.session_id == session.id,
-                                                  PlayEvent.client_event_id == str(payload.client_event_id)))
-        if existing:
-            if not matching_event(existing, payload):
-                raise HTTPException(409, "Event id already has different data")
-            # A retry is also a safe opportunity to reconcile a reward row if a
-            # previous process completed the event before reward tables existed.
-            reward_delta = reconcile_rewards(db, session.player_id, session.id)
-            db.commit()
-            response.status_code = 200
-            return {**event_output(existing), "reward_delta": reward_delta}
-        if session.status != "active":
-            raise HTTPException(409, "Session is already completed")
-        values = payload.model_dump()
-        values["client_event_id"] = str(payload.client_event_id)
-        event = PlayEvent(session_id=session.id, **values)
-        db.add(event)
-        if payload.event_type == "session_ended":
-            session.status = "completed"
-            session.ended_at = utcnow()
-            if context and context.environment == "INSTITUTION":
-                lease.status = "ended"
-                lease.ended_at = session.ended_at
-        reward_delta = reconcile_rewards(db, session.player_id, session.id)
+        from .phase01_repository import Phase01Conflict
+        from .play_execution_service import InstitutionLeaseInactive, record_play_event
         try:
-            db.commit()
+            result = record_play_event(db, session=session, payload=payload,
+                legacy_schema=legacy_institution_schema_available(db))
+        except InstitutionLeaseInactive as error:
+            db.rollback()
+            raise HTTPException(401, str(error)) from None
+        except Phase01Conflict as error:
+            db.rollback()
+            raise HTTPException(409, str(error)) from None
+        response.status_code = 200 if result['replayed'] else 201
+        receipt = {**event_output(result['event']), "reward_delta": result['reward_delta']}
+        if result['replayed']:
+            from .reward_service import session_award_slugs
+            receipt['session_awarded_badges'] = session_award_slugs(db, session.player_id, session.id)
+        return receipt
+
+    @application.post("/api/sessions/{session_id}/handoff", response_model=InstitutionPlayHandoffResponse)
+    def handoff_session(session_id: UUID, payload: InstitutionPlayHandoffRequest,
+                        authorization: str | None = Header(default=None),
+                        x_institution_play_token: str | None = Header(default=None),
+                        db: Session = Depends(get_db)):
+        session = authorize_session(db, session_id, authorization)
+        if not x_institution_play_token:
+            raise HTTPException(401, "An institution play capability is required")
+        if not legacy_institution_schema_available(db):
+            raise HTTPException(503, "Institution play is unavailable")
+        from .phase01_repository import Phase01Conflict
+        from .play_execution_service import handoff_planned_session
+        try:
+            result = handoff_planned_session(db, session_id=session.id,
+                institution_token_hash=hash_token(x_institution_play_token), request_id=str(payload.request_id),
+                next_lease_token_hash=hash_token(payload.next_lease_token),
+                next_lease_token=payload.next_lease_token, data_origin=source)
+        except Phase01Conflict as error:
+            db.rollback()
+            raise HTTPException(409, str(error)) from None
         except IntegrityError:
             db.rollback()
-            existing = db.scalar(select(PlayEvent).where(PlayEvent.session_id == session.id,
-                                                       PlayEvent.client_event_id == str(payload.client_event_id)))
-            if existing and matching_event(existing, payload):
-                response.status_code = 200
-                return event_output(existing)
-            raise HTTPException(409, "Event id or sequence conflicts with an existing event") from None
-        return {**event_output(event), "reward_delta": reward_delta}
+            raise HTTPException(409, "Handoff conflicts with an existing session or request") from None
+        except Exception:
+            db.rollback()
+            raise
+        return result
 
     @application.get("/api/sessions/{session_id}")
     def read_session(session_id: UUID, authorization: str | None = Header(default=None),
@@ -860,7 +1096,9 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         if response.status_code != 404 or request.method not in {"GET", "HEAD"}:
             return response
         path = request.url.path
-        if path == "/api" or path.startswith("/api/") or path == "/health" or path.startswith("/health/"):
+        # Never turn a missing review-only endpoint into a successful SPA
+        # response. Registered local fixture routes have already run above.
+        if path.startswith("/__") or path.split("/", 2)[1] in {"api", "health", "dev"}:
             return response
 
         frontend_index = FRONTEND_DIST_DIR / "index.html"

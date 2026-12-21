@@ -14,6 +14,13 @@
 **/*.p12
 **/*.pfx
 backend/certs/
+backend/runtime/
+**/*.sqlite*
+**/*.db
+**/*.db-*
+**/*.sql.gz
+**/*.dump
+**/*.bak
 
 # Local runtimes, caches, backups, and review output
 **/node_modules/
@@ -41,3 +48,7 @@ frontend/*.png
 backend/tests/
 backend/docs/
 backend/docs_*.md
+
+# Local fixture accounts and synthetic launchers
+backend/persistent_review_server.py
+backend/isolated_test_server.py

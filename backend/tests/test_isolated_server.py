@@ -12,6 +12,19 @@ from uuid import uuid4
 
 
 class IsolatedServerTests(unittest.TestCase):
+    def test_unconfigured_reward_profile_is_not_presented_as_unlocked(self):
+        app = build_app(review_scenario=True, phase01_review=True)
+        with TestClient(app) as client:
+            login = client.post('/api/teacher/auth/login', json={
+                'email': 'teacher.fixture@example.invalid', 'password': 'safe-test-password'})
+            self.assertEqual(login.status_code, 200, login.text)
+            profiles = client.get('/api/__isolated/review/profiles', headers={
+                'Authorization': f"Bearer {login.json()['access_token']}"}).json()['profiles']
+            unlocked = next(profile for profile in profiles if profile['key'] == 'unlocked')
+            self.assertEqual((unlocked['badge_count'], unlocked['unlocked_theme_count']), (0, 0))
+            self.assertEqual(unlocked['label'], '보상 검수 준비 필요')
+            self.assertIn('전체 해금 검수 환경이 아닙니다', unlocked['description'])
+
     def test_production_profile_auth_runs_only_on_isolated_sqlite(self):
         app = build_app(production_profile=True)
         self.assertEqual(app.state.database.require_engine().url.database, None)
@@ -137,7 +150,11 @@ class IsolatedServerTests(unittest.TestCase):
             self.assertEqual(set(profiles), {'fresh', 'unlocked'})
             self.assertEqual(profiles['fresh']['badge_count'], 0)
             self.assertEqual(profiles['fresh']['unlocked_theme_count'], 0)
-            self.assertEqual(profiles['unlocked']['badge_count'], 0)
+            self.assertEqual(profiles['unlocked']['badge_count'], 70)
+            self.assertEqual(profiles['unlocked']['unlocked_theme_count'], 5)
+            self.assertEqual(set(profiles['unlocked']['unlocked_themes']),
+                             {'sprout-hill', 'magic-spring', 'rainbow-bridge',
+                              'cloud-garden', 'starlight-palace'})
 
             children = client.get('/api/teacher/children', headers=teacher_headers)
             self.assertEqual(children.status_code, 200, children.text)

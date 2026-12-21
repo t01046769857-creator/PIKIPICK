@@ -76,27 +76,41 @@ function ActivityIllustration({ activity }: { activity: ActivityItem }) {
   </span>;
 }
 
-export function ActivitySelection({ onSelect }: { onSelect: (activity: ActivityItem) => void }) {
-  const [visibleActivities, setVisibleActivities] = useState<readonly ActivityItem[]>(defaultActivities);
+const ACTIVITY_SLUG_BY_ID: Record<ActivityItem['id'], string> = {
+  RPS: 'rock-paper-scissors', MUK_JJI_PPA: 'muk-jji-ppa', FINGER_COUNT: 'finger-count',
+  NUMBER: 'number-play', PATTERN: 'pattern-order', PICTURE_BOOK: 'picture-book',
+  IMAGINATION: 'imagination-expression',
+};
+
+export function ActivitySelection({ onSelect, allowedActivitySlug }: {
+  onSelect: (activity: ActivityItem) => void;
+  allowedActivitySlug?: string;
+}) {
+  const [visibleActivities, setVisibleActivities] = useState<readonly ActivityItem[] | null>(null);
   useEffect(() => {
     let active = true;
-    void fetchContentCatalog().then(catalog => { if (active && catalog) setVisibleActivities(applyCatalog(defaultActivities, catalog)); });
+    void fetchContentCatalog().then(catalog => {
+      if (active) setVisibleActivities(catalog ? applyCatalog(defaultActivities, catalog) : defaultActivities);
+    });
     return () => { active = false; };
   }, []);
   // Imagination has its own entry in the main menu; keep it in the shared
   // catalogue while excluding the duplicate card from this selection screen.
-  const activities = visibleActivities.filter(activity => activity.id !== 'IMAGINATION');
+  const activities = (visibleActivities ?? defaultActivities).filter(activity => activity.id !== 'IMAGINATION'
+    && (!allowedActivitySlug || ACTIVITY_SLUG_BY_ID[activity.id] === allowedActivitySlug));
   return <div className="activity-selection">
     <div className="activity-selection__heading">
       <PikiCharacter expression="basicGreeting" size="medium" className="activity-selection__piki" />
       <div><h2>피키와 함께 놀아요!</h2><p>그림을 누르고 놀이를 골라요.</p></div>
     </div>
-    <div className="activity-selection__grid" role="list" aria-label="놀이 고르기">
-      {activities.map(activity => <button key={activity.id} type="button" role="listitem" data-activity-id={activity.id} className={`activity-card activity-card--${activity.tone}`} onClick={() => onSelect(activity)} aria-label={`${activity.title}, ${activity.status === 'READY' ? '놀이 시작' : '준비 중 안내 보기'}`}>
+    <div className="activity-selection__grid" role="list" aria-label="놀이 고르기" aria-busy={visibleActivities === null}>
+      {activities.map(activity => <button key={activity.id} type="button" role="listitem" data-activity-id={activity.id}
+        disabled={visibleActivities === null && activity.status !== 'READY'}
+        className={`activity-card activity-card--${activity.tone}`} onClick={() => onSelect(activity)} aria-label={`${activity.title}, ${activity.status === 'READY' ? '놀이 시작' : '준비 중 안내 보기'}`}>
         <ActivityIllustration activity={activity} />
         <strong>{activity.title}</strong>
         {activity.subtitle && <span className="activity-card__description">{activity.subtitle}</span>}
-        <span className={`activity-card__status ${activity.status === 'READY' ? 'is-ready' : ''}`}>{activity.status === 'READY' ? '놀 수 있어요' : '준비 중'}</span>
+        <span className={`activity-card__status ${activity.status === 'READY' ? 'is-ready' : ''}`}>{activity.status === 'READY' ? '놀 수 있어요' : visibleActivities === null ? '확인 중' : '준비 중'}</span>
       </button>)}
     </div>
   </div>;

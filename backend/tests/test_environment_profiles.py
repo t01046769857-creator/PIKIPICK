@@ -18,7 +18,7 @@ class EnvironmentProfileTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         (self.root / 'ca.pem').write_text('test-only', encoding='utf-8')
-        (self.root / '.env').write_text('DB_HOST=dev.example.invalid\nDB_PORT=4000\nDB_NAME=devdb\nDB_USER=dev\nDB_PASSWORD=dev-secret\nDB_SSL_CA=ca.pem\n', encoding='utf-8')
+        (self.root / '.env').write_text('DB_HOST=dev.example.invalid\nDB_PORT=4000\nDB_NAME=devdb\nDB_RUNTIME_USER=dev\nDB_RUNTIME_PASSWORD=dev-secret\nDB_SSL_CA=ca.pem\n', encoding='utf-8')
         self.root_patch = patch('backend.settings.BACKEND_DIR', self.root)
         self.root_patch.start()
         self.env_patch = patch.dict(os.environ, {}, clear=True)
@@ -31,24 +31,39 @@ class EnvironmentProfileTests(unittest.TestCase):
 
     def production(self, **overrides):
         values = {'DB_TARGET_ENV': 'production', 'DB_HOST': 'prod.example.invalid', 'DB_PORT': '4000',
-                  'DB_NAME': 'proddb', 'DB_USER': 'svc', 'DB_PASSWORD': 'synthetic', 'DB_SSL_CA': 'ca.pem',
+                  'DB_NAME': 'proddb', 'DB_RUNTIME_USER': 'svc', 'DB_RUNTIME_PASSWORD': 'synthetic', 'DB_SSL_CA': 'ca.pem',
                   'GUEST_AUTH_SECRET': 'synthetic-production-secret-' * 2,
                   'DB_EXPECTED_HOST': 'prod.example.invalid', 'DB_EXPECTED_PORT': '4000', 'DB_EXPECTED_NAME': 'proddb'}
         values.update(overrides)
         (self.root / '.env.production').write_text(''.join(f'{k}={v}\n' for k, v in values.items()), encoding='utf-8')
 
     def test_explicit_development_uses_existing_file_not_inherited_variables(self):
-        os.environ.update({'PIKIPICK_ENV':'development','DB_HOST':'wrong.invalid','DB_PASSWORD':'wrong'})
+        os.environ.update({'PIKIPICK_ENV':'development','DB_HOST':'wrong.invalid','DB_RUNTIME_PASSWORD':'wrong'})
         value = Settings.from_env()
         self.assertEqual((value.profile, value.db_host, value.db_name), ('development', 'dev.example.invalid', 'devdb'))
         self.assertEqual(value.db_password, 'dev-secret')
+        self.assertEqual(value.data_origin, 'actual')
+
+    def test_data_origin_comes_from_server_profile_and_rejects_unknown_values(self):
+        (self.root / '.env').write_text(
+            'DB_HOST=dev.example.invalid\nDB_PORT=4000\nDB_NAME=devdb\n'
+            'DB_RUNTIME_USER=dev\nDB_RUNTIME_PASSWORD=dev-secret\nDB_SSL_CA=ca.pem\n'
+            'PIKIPICK_DATA_ORIGIN=synthetic\n', encoding='utf-8')
+        os.environ['PIKIPICK_ENV'] = 'development'
+        self.assertEqual(Settings.from_env().data_origin, 'synthetic')
+        (self.root / '.env').write_text(
+            'DB_HOST=dev.example.invalid\nDB_PORT=4000\nDB_NAME=devdb\n'
+            'DB_RUNTIME_USER=dev\nDB_RUNTIME_PASSWORD=dev-secret\nDB_SSL_CA=ca.pem\n'
+            'PIKIPICK_DATA_ORIGIN=client\n', encoding='utf-8')
+        with self.assertRaisesRegex(ConfigurationError, 'PIKIPICK_DATA_ORIGIN'):
+            Settings.from_env()
 
     def test_test_profile_identity_and_migration_guard(self):
         host = 'gateway.tidbcloud.com'
-        (self.root / '.env').write_text(f'DB_HOST={host}\nDB_USER=devprefix.root\n', encoding='utf-8')
-        self.production(DB_HOST=host, DB_EXPECTED_HOST=host, DB_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='prodprefix')
+        (self.root / '.env').write_text(f'DB_HOST={host}\nDB_RUNTIME_USER=devprefix.root\n', encoding='utf-8')
+        self.production(DB_HOST=host, DB_EXPECTED_HOST=host, DB_RUNTIME_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='prodprefix')
         values = {'DB_TARGET_ENV':'test', 'DB_HOST':host, 'DB_PORT':'4000', 'DB_NAME':'testdb',
-                  'DB_USER':'testprefix.root', 'DB_PASSWORD':'synthetic', 'DB_SSL_CA':'ca.pem',
+                  'DB_RUNTIME_USER':'testprefix.root', 'DB_RUNTIME_PASSWORD':'synthetic', 'DB_SSL_CA':'ca.pem',
                   'GUEST_AUTH_SECRET':'synthetic-test-secret-' * 3, 'DB_EXPECTED_HOST':host,
                   'DB_EXPECTED_PORT':'4000', 'DB_EXPECTED_NAME':'testdb', 'DB_EXPECTED_INSTANCE_PREFIX':'testprefix'}
         def save():
@@ -60,9 +75,9 @@ class EnvironmentProfileTests(unittest.TestCase):
         os.environ['PIKIPICK_TEST_ALLOW_MIGRATIONS'] = '1'
         refuse_production_mutation(engine)
         for name in ('devprefix.root', 'prodprefix.root', 'wrongprefix.root'):
-            values['DB_USER'] = name; save()
+            values['DB_RUNTIME_USER'] = name; save()
             with self.assertRaises(ConfigurationError): Settings.from_env()
-        values['DB_USER'] = 'testprefix.root'; values['DB_EXPECTED_INSTANCE_PREFIX'] = ''; save()
+        values['DB_RUNTIME_USER'] = 'testprefix.root'; values['DB_EXPECTED_INSTANCE_PREFIX'] = ''; save()
         with self.assertRaises(ConfigurationError): Settings.from_env()
         engine.dispose()
 
@@ -74,9 +89,9 @@ class EnvironmentProfileTests(unittest.TestCase):
         with self.assertRaises(ConfigurationError): Settings.from_env()
 
     def test_production_does_not_fallback_and_invalid_target_fails(self):
-        os.environ.update({'PIKIPICK_ENV':'production','DB_HOST':'dev.example.invalid','DB_PASSWORD':'inherited'})
+        os.environ.update({'PIKIPICK_ENV':'production','DB_HOST':'dev.example.invalid','DB_RUNTIME_PASSWORD':'inherited'})
         with self.assertRaises(ConfigurationError): Settings.from_env()
-        self.production(DB_PASSWORD='')
+        self.production(DB_RUNTIME_PASSWORD='')
         with self.assertRaises(ConfigurationError): Database()
         self.production(DB_EXPECTED_HOST='different.invalid')
         with self.assertRaises(ConfigurationError): Settings.from_env()
@@ -90,7 +105,7 @@ class EnvironmentProfileTests(unittest.TestCase):
         os.environ.update({'PIKIPICK_ENV':'production','PIKIPICK_CONFIG_SOURCE':'environment'})
         with self.assertRaises(ConfigurationError): Settings.from_env()
         os.environ.update({'DB_TARGET_ENV':'production','DB_HOST':'prod.example.invalid','DB_PORT':'4000',
-            'DB_NAME':'proddb','DB_USER':'svc','DB_PASSWORD':'synthetic','DB_SSL_CA':str(self.root / 'ca.pem'),
+            'DB_NAME':'proddb','DB_RUNTIME_USER':'svc','DB_RUNTIME_PASSWORD':'synthetic','DB_SSL_CA':str(self.root / 'ca.pem'),
             'DB_EXPECTED_HOST':'prod.example.invalid','DB_EXPECTED_PORT':'4000','DB_EXPECTED_NAME':'proddb',
             'GUEST_AUTH_SECRET':'synthetic-production-secret-' * 2})
         self.assertEqual(Settings.from_env().profile, 'production')
@@ -104,7 +119,7 @@ class EnvironmentProfileTests(unittest.TestCase):
 
     def test_development_cannot_point_at_configured_production_host(self):
         self.production()
-        (self.root / '.env').write_text('DB_HOST=prod.example.invalid\nDB_PORT=4000\nDB_NAME=devdb\nDB_USER=test\nDB_PASSWORD=test\nDB_SSL_CA=ca.pem\n', encoding='utf-8')
+        (self.root / '.env').write_text('DB_HOST=prod.example.invalid\nDB_PORT=4000\nDB_NAME=devdb\nDB_RUNTIME_USER=test\nDB_RUNTIME_PASSWORD=test\nDB_SSL_CA=ca.pem\n', encoding='utf-8')
         os.environ['PIKIPICK_ENV'] = 'development'
         with self.assertRaises(ConfigurationError): Settings.from_env()
 
@@ -120,14 +135,14 @@ class EnvironmentProfileTests(unittest.TestCase):
 
     def test_shared_tidb_endpoint_requires_distinct_verified_instance(self):
         host = 'shared.tidbcloud.com'
-        (self.root / '.env').write_text(f'DB_HOST={host}\nDB_PORT=4000\nDB_NAME=devdb\nDB_USER=devprefix.root\nDB_PASSWORD=test\nDB_SSL_CA=ca.pem\n', encoding='utf-8')
+        (self.root / '.env').write_text(f'DB_HOST={host}\nDB_PORT=4000\nDB_NAME=devdb\nDB_RUNTIME_USER=devprefix.root\nDB_RUNTIME_PASSWORD=test\nDB_SSL_CA=ca.pem\n', encoding='utf-8')
         os.environ['PIKIPICK_ENV'] = 'production'
-        base = dict(DB_HOST=host, DB_EXPECTED_HOST=host, DB_USER='devprefix.root', DB_EXPECTED_INSTANCE_PREFIX='devprefix')
+        base = dict(DB_HOST=host, DB_EXPECTED_HOST=host, DB_RUNTIME_USER='devprefix.root', DB_EXPECTED_INSTANCE_PREFIX='devprefix')
         for user in ('devprefix.root', 'devprefix.other'):
             with self.subTest(user=user):
-                self.production(**{**base, 'DB_USER': user})
+                self.production(**{**base, 'DB_RUNTIME_USER': user})
                 with self.assertRaises(ConfigurationError): Settings.from_env()
-        base.update(DB_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='prodprefix')
+        base.update(DB_RUNTIME_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='prodprefix')
         self.production(**base)
         self.assertEqual(Settings.from_env().profile, 'production')
         for expected in ('', 'wrongprefix'):
@@ -166,7 +181,7 @@ class EnvironmentProfileTests(unittest.TestCase):
     def test_migration_shared_gateway_only_verified_development_instance(self):
         host = 'shared.tidbcloud.com'
         (self.root / '.env').write_text(f'DB_HOST={host}\nDB_USER=devprefix.root\n', encoding='utf-8')
-        self.production(DB_HOST=host, DB_EXPECTED_HOST=host, DB_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='prodprefix')
+        self.production(DB_HOST=host, DB_EXPECTED_HOST=host, DB_RUNTIME_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='prodprefix')
         with patch('backend.migrate.BACKEND_DIR', self.root):
             for user, blocked in [('devprefix.root', False), ('devprefix.other', False),
                                   ('prodprefix.root', True), ('prodprefix.other', True),
@@ -178,7 +193,7 @@ class EnvironmentProfileTests(unittest.TestCase):
                     else:
                         refuse_production_mutation(engine)
                     engine.dispose()
-            self.production(DB_HOST=host, DB_EXPECTED_HOST=host, DB_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='')
+            self.production(DB_HOST=host, DB_EXPECTED_HOST=host, DB_RUNTIME_USER='prodprefix.root', DB_EXPECTED_INSTANCE_PREFIX='')
             engine = create_engine(f'mysql+pymysql://devprefix.root:test@{host}/db')
             with self.assertRaises(ConfigurationError): refuse_production_mutation(engine)
             engine.dispose()

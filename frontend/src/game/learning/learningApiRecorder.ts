@@ -1,8 +1,12 @@
 
 import { apiBase } from '../../apiBase';
 import type { LearningGameId } from './types';
-import { readInstitutionPlay } from '../institutionPlay';
-import { publishAwardedBadges } from '../rewards/rewardEventBuffer';
+import { institutionPlanLink, readInstitutionPlay, type InstitutionPlanLink } from '../institutionPlay';
+import { readParticipantDailyPlan, requestNextPlanActivity } from '../participantPlan';
+import { type AwardReceipt, activeRewardPlayerId, publishAwardedBadges, receiptBadges, readRewardSession, rememberRewardSession } from '../rewards/rewardEventBuffer';
+import { parseSupportInteractionReceipt, parseSupportInteractionRequest,
+  type SupportInteractionReceipt, type SupportInteractionRequest } from '../dailyApiContract';
+import { recordConfirmedGuestParticipation } from '../adaptiveGuidance';
 
 const API_BASE = apiBase;
 
@@ -11,7 +15,7 @@ const ENABLED =
 
 const PLAYER_KEY = 'pikipick.api.player.v1';
 const OUTBOX_KEY = 'pikipick.learning.api.outbox.v1';
-const LAST_SESSION_KEY = 'pikipick.learning.api.last-session.v1';
+const SUPPORT_EVENT_PREFIX = 'pikipick.learning.support-event.v1';
 
 const MAX_SESSIONS = 100;
 const MAX_EVENTS_PER_SESSION = 500;
@@ -77,6 +81,9 @@ export interface LearningAnswerRecord {
   usedHint: boolean;
   touchEvents: number;
   selectedAnswer: string | number | string[];
+  durationMs?: number;
+  roundActiveElapsedMs?: number;
+  helpStage?: 'hint' | 'answer_revealed';
 }
 
 interface ApiEvent {
@@ -86,6 +93,7 @@ interface ApiEvent {
   occurred_at: string;
   round_index?: number;
   success?: boolean;
+  duration_ms?: number;
   details: Record<string, unknown>;
 }
 
@@ -94,16 +102,95 @@ interface PendingJob {
   playerId: string;
   gameId: RecordingGameId;
   token: string;
+  institutionToken?: string;
+  planLink?: InstitutionPlanLink;
+  planLinked?: boolean;
+  firstProblem?: PlannedFirstProblem;
   serverId?: string;
   closed: boolean;
   nextSequence: number;
   events: ApiEvent[];
 }
 
-interface ApiResponse {
+interface ApiResponse extends AwardReceipt {
   id: string;
   client_event_id?: string;
-  reward_delta?: { awarded_badges?: string[]; unlocked_themes?: string[] };
+  configuration?: Record<string, unknown>;
+  received_at?: string;
+}
+
+export interface PlannedHelpState {
+  helpRequested: boolean;
+  consecutiveValidErrors: number;
+  actualHintShown: boolean;
+  hintOpen: boolean;
+  postHintValidErrors: number;
+  hintEmphasisDue: boolean;
+  helpReviewDue: boolean;
+  answerRevealed: boolean;
+  answerRevealSuggested: boolean;
+  activeElapsedMs: number | null;
+  timeQuality: 'client_monotonic_foreground' | 'unavailable';
+}
+
+export interface PlannedFirstProblem {
+  round_id: string;
+  round_ordinal: number;
+  level: number;
+  problem_index: number;
+  activity_version_id: string;
+  personal_time_baseline_ms?: number | null;
+  personal_time_sample_count?: number;
+  helpState?: PlannedHelpState;
+}
+export type PlannedActivityStart = PlannedFirstProblem | { completed: true };
+
+export type PlannedSupportKind = SupportInteractionRequest['kind'];
+export type PlannedSupportReceipt = SupportInteractionReceipt;
+
+function parseFirstProblem(value: unknown): PlannedFirstProblem {
+  if (!value || typeof value !== 'object') throw new Error('FIRST_PROBLEM_MISSING');
+  const row = value as Partial<PlannedFirstProblem>;
+  if (!row.round_id || !uuidPattern.test(row.round_id) || !row.activity_version_id || !uuidPattern.test(row.activity_version_id)
+      || !Number.isInteger(row.round_ordinal) || (row.round_ordinal ?? 0) < 1 || !Number.isInteger(row.level) || (row.level ?? 0) < 1
+      || !Number.isInteger(row.problem_index) || (row.problem_index ?? -1) < 0) throw new Error('FIRST_PROBLEM_INVALID');
+  if (row.personal_time_baseline_ms !== undefined && row.personal_time_baseline_ms !== null
+      && (typeof row.personal_time_baseline_ms !== 'number' || !Number.isFinite(row.personal_time_baseline_ms)
+        || row.personal_time_baseline_ms <= 0)) throw new Error('FIRST_PROBLEM_INVALID');
+  if (row.personal_time_sample_count !== undefined
+      && (!Number.isInteger(row.personal_time_sample_count) || (row.personal_time_sample_count ?? -1) < 0)) {
+    throw new Error('FIRST_PROBLEM_INVALID');
+  }
+  const rawHelp = (value as Record<string, unknown>).help_state ?? row.helpState;
+  let helpState: PlannedHelpState | undefined;
+  if (rawHelp !== undefined) {
+    if (!rawHelp || typeof rawHelp !== 'object' || Array.isArray(rawHelp)) throw new Error('FIRST_PROBLEM_INVALID');
+    const help = rawHelp as Record<string, unknown>;
+    const errors = help.consecutive_valid_errors ?? help.consecutiveValidErrors;
+    const hinted = help.actual_hint_shown ?? help.actualHintShown;
+    const postHint = help.post_hint_valid_errors ?? help.postHintValidErrors;
+    const emphasis = help.hint_emphasis_due ?? help.hintEmphasisDue;
+    const answerRevealed = help.answer_revealed ?? help.answerRevealed;
+    const reveal = help.answer_reveal_suggested ?? help.answerRevealSuggested;
+    const requested = help.help_requested ?? help.helpRequested ?? hinted;
+    const hintOpen = help.hint_open ?? help.hintOpen ?? false;
+    const helpReviewDue = help.help_review_due ?? help.helpReviewDue ?? false;
+    const activeElapsed = help.active_elapsed_ms ?? help.activeElapsedMs ?? null;
+    const timeQuality = help.time_quality ?? help.timeQuality ?? 'unavailable';
+    if (!Number.isInteger(errors) || Number(errors) < 0 || typeof hinted !== 'boolean'
+        || !Number.isInteger(postHint) || Number(postHint) < 0
+        || typeof emphasis !== 'boolean' || typeof answerRevealed !== 'boolean' || typeof reveal !== 'boolean'
+        || typeof requested !== 'boolean' || typeof hintOpen !== 'boolean' || typeof helpReviewDue !== 'boolean'
+        || (activeElapsed !== null && (!Number.isSafeInteger(activeElapsed) || Number(activeElapsed) < 0))
+        || !['client_monotonic_foreground', 'unavailable'].includes(String(timeQuality))) throw new Error('FIRST_PROBLEM_INVALID');
+    helpState = { helpRequested: requested, consecutiveValidErrors: Number(errors), actualHintShown: hinted,
+      hintOpen,
+      postHintValidErrors: Number(postHint), hintEmphasisDue: emphasis,
+      helpReviewDue, answerRevealed, answerRevealSuggested: reveal,
+      activeElapsedMs: activeElapsed as number | null,
+      timeQuality: timeQuality as PlannedHelpState['timeQuality'] };
+  }
+  return { ...row, ...(helpState ? { helpState } : {}) } as PlannedFirstProblem;
 }
 
 export type LearningRecordingStatus =
@@ -191,6 +278,11 @@ function isValidJob(value: unknown): value is PendingJob {
     isRecordingGameId(job.gameId) &&
     typeof job.token === 'string' &&
     tokenPattern.test(job.token) &&
+    (job.institutionToken === undefined || (typeof job.institutionToken === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(job.institutionToken))) &&
+    (job.planLink === undefined || (!!job.planLink && uuidPattern.test(job.planLink.playerId)
+      && uuidPattern.test(job.planLink.planId) && uuidPattern.test(job.planLink.itemId)
+      && typeof job.planLink.token === 'string' && job.planLink.token.length >= 32)) &&
+    (job.planLinked === undefined || typeof job.planLinked === 'boolean') &&
     (
       job.serverId === undefined ||
       (
@@ -270,6 +362,7 @@ function createEvent(
   if (eventType === 'round_result' && answer) {
     event.round_index = answer.roundIndex;
     event.success = answer.correct;
+    if (answer.durationMs !== undefined) event.duration_ms = answer.durationMs;
 
     event.details = {
       problem_id: answer.problemId,
@@ -277,6 +370,12 @@ function createEvent(
       attempt_index: answer.attemptIndex,
       rule_id: answer.ruleId,
       used_hint: answer.usedHint,
+      ...(answer.helpStage ? { help_stage: answer.helpStage } : {}),
+      ...(answer.roundActiveElapsedMs !== undefined ? {
+        round_active_elapsed_ms: answer.roundActiveElapsedMs,
+        time_quality: 'client_monotonic_foreground',
+      } : {}),
+      ...(answer.durationMs !== undefined ? { duration_measure: 'visible_problem_attempt_interval' } : {}),
       touch_events: answer.touchEvents,
       selected_answer: answer.selectedAnswer,
     };
@@ -311,9 +410,11 @@ class LearningRecordingService {
 
   private active = new Map<RecordingGameId, PendingJob>();
 
-  private inFlight: Promise<void> | undefined;
+  private inFlight: Promise<boolean> | undefined;
 
   private retryAt = 0;
+
+  private supportRequests = new Map<string, Promise<PlannedSupportReceipt>>();
 
   private warned = false;
 
@@ -327,10 +428,17 @@ class LearningRecordingService {
 
     this.queue = readQueue();
 
-    // 이전 방문 중 종료되지 않은 놀이 세션 정리
+    // Restore only the same still-authorized plan; do not revive ended jobs.
+    const currentPlan = institutionPlanLink(readInstitutionPlay());
     for (const job of this.queue) {
       if (!job.closed) {
-        this.finish(job);
+        if (job.planLink && currentPlan && job.planLink.playerId === currentPlan.playerId
+            && job.planLink.planId === currentPlan.planId && job.planLink.itemId === currentPlan.itemId
+            && job.planLink.token === currentPlan.token && !this.active.has(job.gameId)) {
+          this.active.set(job.gameId, job);
+        } else {
+          this.finish(job);
+        }
       }
     }
 
@@ -347,12 +455,43 @@ class LearningRecordingService {
     return saveQueue(this.queue);
   }
 
+  public async preparePlannedActivity(gameId: LearningGameId): Promise<PlannedActivityStart> {
+    const handoff = institutionPlanLink(readInstitutionPlay());
+    if (!handoff) throw new Error('PLAN_HANDOFF_MISSING');
+    const job = this.getOrCreateJob(gameId);
+    if (!job?.planLink || job.planLink.itemId !== handoff.itemId) throw new Error('PLAN_JOB_UNAVAILABLE');
+    this.persist();
+    const flushed = await this.flush(true);
+    if (!flushed) throw new Error('PLAN_EVENTS_NOT_CONFIRMED');
+    if (!job.planLinked && this.status !== 'offline') {
+      const retried = await this.flush(true);
+      if (!retried) throw new Error('PLAN_EVENTS_NOT_CONFIRMED');
+    }
+    if (!job.planLinked || !job.firstProblem) throw new Error('PLAN_START_UNAVAILABLE');
+    const currentHandoff = readInstitutionPlay();
+    if (!currentHandoff) throw new Error('PLAN_HANDOFF_MISSING');
+    const plan = await readParticipantDailyPlan(currentHandoff);
+    const item = plan.items.find(value => value.id === handoff.itemId);
+    if (!item) throw new Error('PLAN_ITEM_UNAVAILABLE');
+    if (item.status === 'completed' && item.roundProgress?.remaining === 0) return { completed: true };
+    if (item.currentProblem) return parseFirstProblem({
+      round_id: item.currentProblem.roundId, round_ordinal: item.currentProblem.ordinal,
+      level: item.currentProblem.level, problem_index: item.currentProblem.problemIndex,
+      activity_version_id: item.activityVersionId,
+      personal_time_baseline_ms: item.currentProblem.personalTimeBaselineMs,
+      personal_time_sample_count: item.currentProblem.personalTimeSampleCount,
+      help_state: item.currentProblem.helpState,
+    });
+    return parseFirstProblem(job.firstProblem);
+  }
+
   private getOrCreateJob(gameId: RecordingGameId): PendingJob | null {
     const active = this.active.get(gameId);
     if (active) return active;
     let playerId: string | null = null;
+    const institution = readInstitutionPlay();
     try {
-      playerId = readInstitutionPlay()?.playerId ?? window.localStorage.getItem(PLAYER_KEY);
+      playerId = institution?.playerId ?? window.localStorage.getItem(PLAYER_KEY);
     } catch {
       this.warnOffline();
       return null;
@@ -363,6 +502,8 @@ class LearningRecordingService {
     }
     const job: PendingJob = {
       clientId: crypto.randomUUID(), playerId, gameId, token: createToken(),
+      ...(institution ? { institutionToken: institution.token } : {}),
+      ...(institutionPlanLink(institution) ? { planLink: institutionPlanLink(institution) } : {}),
       nextSequence: 1, closed: false, events: [],
     };
     this.queue.push(job);
@@ -420,6 +561,8 @@ class LearningRecordingService {
       answer.attemptIndex < 1 ||
       typeof answer.correct !== 'boolean' ||
       typeof answer.usedHint !== 'boolean' ||
+      (answer.durationMs !== undefined && (!Number.isSafeInteger(answer.durationMs) || answer.durationMs < 0 || answer.durationMs > 2147483647)) ||
+      (answer.roundActiveElapsedMs !== undefined && (!Number.isSafeInteger(answer.roundActiveElapsedMs) || answer.roundActiveElapsedMs < 0 || answer.roundActiveElapsedMs > 2147483647)) ||
       !Number.isInteger(answer.touchEvents) ||
       answer.touchEvents < 0
     ) {
@@ -465,6 +608,80 @@ class LearningRecordingService {
 
     this.persist();
     void this.flush();
+  }
+
+  /** Persist a planned-round support transition before exposing it in the UI. */
+  public recordPlannedSupport(gameId: LearningGameId, roundId: string, kind: PlannedSupportKind,
+                              activeElapsedMs?: number): Promise<PlannedSupportReceipt> {
+    if (!ENABLED || typeof window === 'undefined') return Promise.reject(new Error('PLAN_RECORDING_DISABLED'));
+    if (!uuidPattern.test(roundId) || (activeElapsedMs !== undefined
+        && (!Number.isSafeInteger(activeElapsedMs) || activeElapsedMs < 0 || activeElapsedMs > 2147483647))) {
+      return Promise.reject(new Error('SUPPORT_EVENT_INVALID'));
+    }
+    const handoff = readInstitutionPlay();
+    const link = institutionPlanLink(handoff);
+    const job = this.active.get(gameId);
+    if (!handoff || !link || !job?.serverId || !job.planLinked || !job.planLink
+        || job.planLink.itemId !== link.itemId || job.planLink.planId !== link.planId
+        || job.planLink.playerId !== link.playerId || job.institutionToken !== handoff.token) {
+      return Promise.reject(new Error('PLAN_SESSION_UNAVAILABLE'));
+    }
+    const key = `${job.serverId}:${roundId}:${kind}`;
+    const existingRequest = this.supportRequests.get(key);
+    if (existingRequest) return existingRequest;
+    const request = (async () => {
+      // Drain queued round results first so the server-owned event sequence
+      // cannot collide with the browser outbox sequence.
+      const flushed = await this.flush(true);
+      if (!flushed || job.events.length || this.status === 'offline') throw new Error('PLAN_EVENTS_NOT_CONFIRMED');
+      const storageKey = `${SUPPORT_EVENT_PREFIX}:${key}`;
+      let clientEventId: string | null = null;
+      let requestElapsedMs = activeElapsedMs;
+      try {
+        const saved = window.localStorage.getItem(storageKey);
+        if (saved) {
+          const parsed: unknown = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const record = parsed as Record<string, unknown>;
+            if (typeof record.client_event_id === 'string' && uuidPattern.test(record.client_event_id)
+                && record.kind === kind && record.round_id === roundId
+                && (record.active_elapsed_ms === undefined || Number.isSafeInteger(record.active_elapsed_ms))) {
+              clientEventId = record.client_event_id;
+              requestElapsedMs = record.active_elapsed_ms as number | undefined;
+            }
+          }
+        }
+        if (!clientEventId) {
+          clientEventId = crypto.randomUUID();
+          window.localStorage.setItem(storageKey, JSON.stringify({ client_event_id: clientEventId, kind,
+            round_id: roundId, ...(activeElapsedMs !== undefined ? { active_elapsed_ms: activeElapsedMs } : {}) }));
+        }
+      } catch {
+        throw new Error('SUPPORT_RETRY_ID_UNAVAILABLE');
+      }
+      const body = parseSupportInteractionRequest({ client_event_id: clientEventId, kind,
+        ...(requestElapsedMs !== undefined ? { active_elapsed_ms: requestElapsedMs } : {}) });
+      const rawResponse = await this.post(
+        `/api/v1/daily/children/${encodeURIComponent(link.playerId)}/plans/${encodeURIComponent(link.planId)}` +
+        `/items/${encodeURIComponent(link.itemId)}/rounds/${encodeURIComponent(roundId)}/support`,
+        body, undefined, job.institutionToken,
+      );
+      let receipt: PlannedSupportReceipt;
+      try {
+        receipt = parseSupportInteractionReceipt(rawResponse);
+      } catch {
+        throw new Error('SUPPORT_EVENT_ACK_INVALID');
+      }
+      if (receipt.sequence < 1 || receipt.client_event_id !== clientEventId || receipt.round_id !== roundId) {
+        throw new Error('SUPPORT_EVENT_ACK_INVALID');
+      }
+      job.nextSequence = Math.max(job.nextSequence, receipt.sequence + 1);
+      window.localStorage.removeItem(storageKey);
+      this.persist();
+      return receipt;
+    })().finally(() => this.supportRequests.delete(key));
+    this.supportRequests.set(key, request);
+    return request;
   }
 
   /** Records coarse creation milestones only; pointer samples and artwork data stay local. */
@@ -517,6 +734,25 @@ class LearningRecordingService {
     void this.flush();
   }
 
+  /** Finalizes a completed planned session and atomically hands off its next item. */
+  public async handoffCompletedPlan(gameId: LearningGameId) {
+    if (!ENABLED || typeof window === 'undefined') throw new Error('PLAN_RECORDING_DISABLED');
+    const handoff = readInstitutionPlay();
+    const link = institutionPlanLink(handoff);
+    const job = this.active.get(gameId) ?? [...this.queue].reverse().find(candidate =>
+      candidate.gameId === gameId && candidate.planLink?.itemId === link?.itemId && !candidate.closed);
+    if (!handoff || !link || !job || !job.serverId || !job.planLinked
+        || job.planLink?.playerId !== link.playerId || job.planLink.planId !== link.planId
+        || job.planLink.itemId !== link.itemId) throw new Error('PLAN_SESSION_UNAVAILABLE');
+    const flushed = await this.flush(true);
+    if (!flushed || job.events.length || this.status === 'offline') throw new Error('PLAN_EVENTS_NOT_CONFIRMED');
+    const result = await requestNextPlanActivity(handoff, job.serverId, job.token);
+    this.active.delete(gameId);
+    this.queue = this.queue.filter(candidate => candidate !== job);
+    this.persist();
+    return result;
+  }
+
   private warnOffline(): void {
     this.status = 'offline';
 
@@ -534,6 +770,7 @@ class LearningRecordingService {
     path: string,
     body: unknown,
     token?: string,
+    institutionToken?: string,
   ): Promise<ApiResponse> {
     const response = await fetch(
       API_BASE + path,
@@ -547,6 +784,7 @@ class LearningRecordingService {
               ? { Authorization: `Bearer ${token}` }
               : {}
           ),
+          ...(institutionToken ? { 'X-Institution-Play-Token': institutionToken } : {}),
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(8000),
@@ -562,18 +800,14 @@ class LearningRecordingService {
     return response.json() as Promise<ApiResponse>;
   }
 
-  private latestServerSession(): PendingJob | undefined {
-    const queued = [...this.queue].reverse().find(job => job.serverId && job.token);
-    if (queued) return queued;
-    try {
-      const value = JSON.parse(window.localStorage.getItem(LAST_SESSION_KEY) ?? 'null') as Partial<PendingJob> | null;
-      if (value?.serverId && typeof value.serverId === 'string' && typeof value.token === 'string' && tokenPattern.test(value.token)) {
-        return value as PendingJob;
-      }
-    } catch {
-      // Corrupt capability snapshots are ignored; the local learning record remains usable.
+  private latestServerSession(): Pick<PendingJob, 'serverId' | 'token'> | undefined {
+    const value = readRewardSession();
+    if (typeof value?.serverId === 'string' && uuidPattern.test(value.serverId)
+      && typeof value.token === 'string' && tokenPattern.test(value.token)) {
+      return { serverId: value.serverId, token: value.token };
     }
-    return undefined;
+    const owner = activeRewardPlayerId();
+    return [...this.queue].reverse().find(job => job.serverId && job.token && job.playerId === owner);
   }
 
   /** Reads server-owned rewards using the capability token created for a play session. */
@@ -612,12 +846,12 @@ class LearningRecordingService {
     }
   }
 
-  public flush(force = false): Promise<void> {
+  public flush(force = false): Promise<boolean> {
     if (
       !ENABLED ||
       typeof window === 'undefined'
     ) {
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
 
     if (this.inFlight) {
@@ -628,12 +862,13 @@ class LearningRecordingService {
       this.queue.length === 0 ||
       (!force && Date.now() < this.retryAt)
     ) {
-      return Promise.resolve();
+      return Promise.resolve(this.queue.length === 0);
     }
 
     this.status = 'pending';
 
     this.inFlight = this.sendPending()
+      .then(() => true)
       .catch(error => {
         this.retryAt = Date.now() + RETRY_DELAY_MS;
 
@@ -643,6 +878,7 @@ class LearningRecordingService {
           '학습 놀이 DB 동기화 대기:',
           error,
         );
+        return false;
       })
       .finally(() => {
         this.inFlight = undefined;
@@ -653,16 +889,15 @@ class LearningRecordingService {
   }
 
   private async sendPending(): Promise<void> {
-    const institution = readInstitutionPlay();
     let guestPlayerId: string | undefined;
-    if (!institution) {
+    if (this.queue.some(job => !job.serverId && !job.institutionToken)) {
       const guest = await fetch(`${API_BASE}/api/guest/session`, { credentials: 'include', signal: AbortSignal.timeout(8000) });
       if (!guest.ok) throw new Error('Guest session unavailable');
       guestPlayerId = (await guest.json() as { player_id?: string }).player_id;
       if (!guestPlayerId || !uuidPattern.test(guestPlayerId)) throw new Error('Invalid guest session');
     }
     for (const job of [...this.queue]) {
-      job.playerId = institution?.playerId ?? guestPlayerId!;
+      if (!job.serverId && !job.institutionToken) job.playerId = guestPlayerId!;
       const contract = contracts[job.gameId];
 
       if (!contract) {
@@ -672,7 +907,6 @@ class LearningRecordingService {
       }
 
       if (!job.serverId) {
-        const institution = readInstitutionPlay();
         const session = await this.post(
           '/api/sessions',
           {
@@ -681,7 +915,8 @@ class LearningRecordingService {
             client_session_id: job.clientId,
             player_id: job.playerId,
             session_token: job.token,
-            ...(institution?.playerId === job.playerId ? { institution_play_token: institution.token } : {}),
+            ...(job.institutionToken ? { institution_play_token: job.institutionToken } : {}),
+            ...(job.planLink ? { plan_id: job.planLink.planId, plan_item_id: job.planLink.itemId } : {}),
             mode: contract.mode,
             details: {},
           },
@@ -694,11 +929,28 @@ class LearningRecordingService {
         }
 
         job.serverId = session.id;
+        if (job.planLink) {
+          job.firstProblem = parseFirstProblem(session.configuration?.first_problem);
+          job.planLinked = true;
+        }
         try {
-          window.localStorage.setItem(LAST_SESSION_KEY, JSON.stringify({ serverId: job.serverId, token: job.token }));
+          rememberRewardSession({ serverId: job.serverId, token: job.token, playerId: job.playerId },
+            Boolean(job.institutionToken), window.localStorage);
         } catch {
           this.warnOffline();
         }
+        this.persist();
+      }
+
+      if (job.planLink && !job.planLinked) {
+        const linked = await this.post(
+          `/api/v1/daily/children/${job.planLink.playerId}/plans/${job.planLink.planId}/items/${job.planLink.itemId}/start`,
+          { session_id: job.serverId },
+          undefined,
+          job.planLink.token,
+        );
+        if (linked.configuration?.first_problem) job.firstProblem = parseFirstProblem(linked.configuration.first_problem);
+        job.planLinked = true;
         this.persist();
       }
 
@@ -720,18 +972,20 @@ class LearningRecordingService {
           );
         }
 
-        const awarded = stored.reward_delta?.awarded_badges ?? [];
+        const participationEvidence = event.event_type === 'round_result'
+          || event.event_type === 'creative_work_saved'
+          || event.event_type === 'creative_work_completed';
+        if (!job.institutionToken && participationEvidence && stored.received_at) {
+          recordConfirmedGuestParticipation(job.playerId, contracts[job.gameId].slug, stored.received_at);
+        }
+
+        const awarded = receiptBadges(stored);
         const unlocked = stored.reward_delta?.unlocked_themes ?? [];
-        if (awarded.length > 0 || unlocked.length > 0) {
+        if (awarded.length) publishAwardedBadges(awarded, job.playerId);
+        if ((awarded.length || unlocked.length) && job.playerId === activeRewardPlayerId()) {
           const snapshot = await this.readRewards();
-          if (snapshot) {
+          if (snapshot && job.playerId === activeRewardPlayerId()) {
             window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
-            if (awarded.length > 0) {
-              publishAwardedBadges(awarded);
-              window.dispatchEvent(new CustomEvent('pikipick:badge-earned', {
-                detail: { slugs: awarded, snapshot },
-              }));
-            }
           }
         }
 

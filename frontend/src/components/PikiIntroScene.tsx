@@ -5,6 +5,8 @@ import playStartBody from '../assets/characters/piki/intro-layers/piki-intro-pla
 import playStartHand from '../assets/characters/piki/intro-layers/piki-intro-play-start-hand.png';
 import { BrandLogo } from './BrandLogo';
 import { PikiSpeechBubble } from './PikiSpeechBubble';
+import { CharacterVoice } from '../game/characterVoice';
+import { audioManager } from '../game/audioManager';
 
 type IntroPhase = 'PEEK' | 'REVEAL' | 'ENTER' | 'FRONT_WALK' | 'REACH' | 'HOLD';
 type StoryExpression = Extract<PikiExpression, 'introPeekRight' | 'surprised'>;
@@ -66,23 +68,28 @@ export function PikiIntroScene({ onBegin, soundEnabled, navigation }: PikiIntroS
   const hasSpoken = useRef(false);
   const isBeginning = useRef(false);
   const leaveTimer = useRef<number | null>(null);
+  const voice = useRef<CharacterVoice | null>(null);
   const storyFrameRef = useRef<StoryExpression>('introPeekRight');
 
   const storyExpression = storyExpressionFor[phase];
 
-  const speakInvitation = useCallback(() => {
-    if (!('speechSynthesis' in window) || hasSpoken.current) return;
+  const speakInvitation = useCallback((replay = false) => {
+    if (!soundEnabled || isBeginning.current || (hasSpoken.current && !replay)) return;
     hasSpoken.current = true;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(invitation);
-    utterance.lang = 'ko-KR';
-    utterance.rate = 0.9;
-    utterance.pitch = 1.25;
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    window.speechSynthesis.speak(utterance);
-  }, []);
+    voice.current ??= new CharacterVoice(status => {
+      const speaking = status === 'playing';
+      setIsSpeaking(speaking);
+      if (speaking) {
+        audioManager.stopChannel('music');
+        audioManager.stopChannel('ambient');
+        audioManager.stopChannel('rhythm');
+        audioManager.stopEffects();
+      } else if (soundEnabled && !isBeginning.current) {
+        void audioManager.playLoop('welcome');
+      }
+    });
+    voice.current.play({ text: invitation });
+  }, [soundEnabled]);
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -127,12 +134,29 @@ export function PikiIntroScene({ onBegin, soundEnabled, navigation }: PikiIntroS
   }, [assetsReady, phase, reducedMotion]);
 
   useEffect(() => {
-    if (phase === 'HOLD') hasSpoken.current = false;
     if (phase === 'HOLD' && soundEnabled) speakInvitation();
   }, [phase, soundEnabled, speakInvitation]);
 
+  useEffect(() => {
+    if (!soundEnabled) return undefined;
+    const onFirstInteraction = (event: PointerEvent) => {
+      const target = event.target;
+      const touchingPiki = target instanceof Element && Boolean(target.closest('.play-start-hand__target'));
+      if (!touchingPiki) void audioManager.play('pikiPeek');
+      void audioManager.playLoop('welcome');
+    };
+    document.addEventListener('pointerdown', onFirstInteraction, { once: true, capture: true });
+    return () => document.removeEventListener('pointerdown', onFirstInteraction, true);
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    if (!soundEnabled) {
+      voice.current?.stop();
+    }
+  }, [soundEnabled]);
+
   useEffect(() => () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    voice.current?.stop(false);
     if (leaveTimer.current !== null) window.clearTimeout(leaveTimer.current);
   }, []);
 
@@ -140,6 +164,9 @@ export function PikiIntroScene({ onBegin, soundEnabled, navigation }: PikiIntroS
     // 손을 빠르게 여러 번 눌러도 화면 전환은 한 번만 실행한다.
     if (isBeginning.current) return;
     isBeginning.current = true;
+    voice.current?.stop();
+    setIsSpeaking(false);
+    if (soundEnabled) void audioManager.play('pikiTouch');
     setIsLeaving(true);
     leaveTimer.current = window.setTimeout(onBegin, reducedMotion ? 0 : 460);
   };
@@ -180,6 +207,7 @@ export function PikiIntroScene({ onBegin, soundEnabled, navigation }: PikiIntroS
 
       <footer className="intro-footer">
         <p>{soundEnabled ? '브라우저 음성으로 피키가 말을 걸어요.' : '소리를 켜면 피키의 인사를 들을 수 있어요.'}</p>
+        {phase === 'HOLD' && soundEnabled && <button type="button" className="intro-voice-replay" onClick={() => speakInvitation(true)}>다시 듣기</button>}
         <a className="intro-teacher-demo-link" href="/teacher/demo/child">교사 화면 체험</a>
       </footer>
     </main>

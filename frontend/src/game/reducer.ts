@@ -64,7 +64,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case 'NAVIGATE':
       return { ...state, phase: action.phase, mode: null, learningGameId: action.phase === 'LEARNING_PLAY' ? state.learningGameId : null, opponent: null, result: null, lastInputTiming: null, lastAdvanceTiming: null };
     case 'OPEN_LEARNING_GAME':
-      return state.phase === 'ACTIVITY_SELECT' && isLearningGameId(action.gameId)
+      return (state.phase === 'ACTIVITY_SELECT' || state.phase === 'LEARNING_PLAY') && isLearningGameId(action.gameId)
         ? { ...state, phase: 'LEARNING_PLAY', learningGameId: action.gameId, mode: null, opponent: null, result: null, lastInputTiming: null, lastAdvanceTiming: null }
         : state;
     case 'RESTORE_SCREEN':

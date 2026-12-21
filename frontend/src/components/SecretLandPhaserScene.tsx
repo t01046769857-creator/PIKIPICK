@@ -24,6 +24,7 @@ import cloudArea from '../assets/secret-land/phaser-world-v1/continuity-v1/terra
 import starlightArea from '../assets/secret-land/phaser-world-v1/continuity-v1/terrain-starlight-edgeblend-v1.png';
 import portalForeground from '../assets/secret-land/phaser-world-v1/independent-scenes-v1/portal-foreground-refined-v1.png';
 import { learningRecordingService, type RewardSnapshot } from '../game/learning/learningApiRecorder';
+import { guideComplete, hasQueuedArtwork } from './FirstRewardTutorial';
 import { UNIFIED_PREVIEW_A_SEAMS, UNIFIED_PREVIEW_MIN_X, UNIFIED_PREVIEW_PANELS, UNIFIED_PREVIEW_RIGHT_X, UNIFIED_PREVIEW_ROUTE, UNIFIED_PREVIEW_ZONES, previewCrossesUnverifiedSeam } from './secretLandUnifiedWorldPreview';
 import { PANORAMA_PREVIEW_ART, PANORAMA_PREVIEW_ROUTE, PANORAMA_PREVIEW_WIDTH, PANORAMA_PREVIEW_ZONES } from './secretLandPanoramaPreview';
 import { LONG_WALK_PROTOTYPE_ART, LONG_WALK_PROTOTYPE_ROUTE, LONG_WALK_PROTOTYPE_WIDTH, LONG_WALK_PROTOTYPE_ZONES } from './secretLandLongWalkPrototype';
@@ -382,6 +383,8 @@ class SproutHillScene extends Phaser.Scene {
   private requiredBadgesByTheme = new Map<string, { count: number | null; active: boolean }>();
   private autoUnlockTargetTheme: string | null = null;
   private autoUnlockQueue: string[] = [];
+  private autoUnlockArrivalPause = false;
+  private discoveredThemeIds = new Set<string>();
   private lockedAttemptLatch: string | null = null;
   private leftKey?: Phaser.Input.Keyboard.Key;
   private rightKey?: Phaser.Input.Keyboard.Key;
@@ -648,6 +651,7 @@ class SproutHillScene extends Phaser.Scene {
     }
     this.rewardsListener = (event: Event) => this.applyRewardSnapshot((event as CustomEvent<RewardSnapshot>).detail);
     window.addEventListener('pikipick:rewards-updated', this.rewardsListener);
+    window.addEventListener('pikipick:reward-animation-updated', this.resumeUnlockWalk);
     this.applyRewardSnapshot(this.initialRewards);
     if (this.rigReviewMode) {
       this.rigControlListener = (event: Event) => this.handleRigControl(event);
@@ -816,7 +820,15 @@ class SproutHillScene extends Phaser.Scene {
     const theme = this.zones.find(zone => currentPoint.x >= zone.entryX && currentPoint.x <= zone.endX);
     if (theme && theme.id !== this.lastThemeId) {
       this.lastThemeId = theme.id;
-      window.dispatchEvent(new CustomEvent('pikipick:phaser-theme-changed', { detail: { id: theme.id, label: theme.label } }));
+      window.dispatchEvent(new CustomEvent('pikipick:phaser-theme-changed', {
+        detail: {
+          id: theme.id, label: theme.label, autoWalk: this.autoUnlockTargetTheme === theme.id,
+          // The spawn point may already be inside sprout's logical band.
+          // A queued walk owns discovery until the visible destination is reached.
+          canDiscover: this.unlockedThemes.has(theme.id) && !this.discoveredThemeIds.has(theme.id)
+            && !this.autoUnlockQueue.includes(theme.id),
+        },
+      }));
     }
     if (this.routeOverlayEnabled) this.renderDebug();
   }
@@ -1051,6 +1063,10 @@ class SproutHillScene extends Phaser.Scene {
       this.game.canvas.dataset.walkState = JSON.stringify({
         sceneIndex: this.sequenceSceneIndex,
         distance: this.distance,
+        cameraX: this.cameraX,
+        cameraY: this.cameraY,
+        screenX: baseline.x,
+        screenY: baseline.y,
         moving,
         dDown: Boolean(this.dKey?.isDown),
         rightDown: Boolean(this.rightKey?.isDown),
@@ -1921,15 +1937,64 @@ class SproutHillScene extends Phaser.Scene {
     this.autoUnlockTargetTheme = null;
     this.targetDistance = null;
     this.rigMoving = false;
+    this.discoveredThemeIds.add(target.zone.id);
     window.dispatchEvent(new CustomEvent('pikipick:secret-land-auto-walk-arrived', {
       detail: { themeId: target.zone.id, label: target.zone.label },
     }));
-    const nextTheme = this.autoUnlockQueue.shift();
-    this.autoUnlockTargetTheme = nextTheme ?? null;
-    if (nextTheme) {
-      const next = findSceneForTheme(nextTheme);
-      if (next) window.dispatchEvent(new CustomEvent('pikipick:secret-land-theme-unlocked', {
-        detail: { themeId: next.zone.id, label: next.zone.label, earnedBadgeCount: this.earnedBadgeCount, requiredBadgeCount: this.requiredBadgesByTheme.get(next.zone.id)?.count ?? null },
+    const themeSlugs: Record<string, string> = {
+      sprout: 'sprout-hill',
+      spring: 'magic-spring',
+      bridge: 'rainbow-bridge',
+      castle: 'cloud-garden',
+      gate: 'starlight-palace',
+    };
+    const themeSlug = themeSlugs[target.zone.id];
+    if (themeSlug) {
+      void learningRecordingService.markThemeDiscovered(themeSlug).then(snapshot => {
+        if (snapshot) window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
+      });
+    }
+    if (this.autoUnlockQueue.length > 0) {
+      this.autoUnlockArrivalPause = true;
+      this.time.delayedCall(2400, () => {
+        this.autoUnlockArrivalPause = false;
+        this.startNextAutoUnlockWalk();
+      });
+    }
+  }
+
+  private queueAutoUnlockWalks(targets: readonly { id: string; label: string; required: number | null }[]) {
+    if (!this.sceneSequenceMode || targets.length === 0) return;
+    const scheduled = new Set(this.autoUnlockQueue);
+    if (this.autoUnlockTargetTheme) scheduled.add(this.autoUnlockTargetTheme);
+    for (const target of targets) {
+      if (scheduled.has(target.id) || this.discoveredThemeIds.has(target.id)) continue;
+      scheduled.add(target.id);
+      this.autoUnlockQueue.push(target.id);
+    }
+    if (!this.autoUnlockTargetTheme && !this.autoUnlockArrivalPause) this.startNextAutoUnlockWalk();
+  }
+
+  private readonly resumeUnlockWalk = () => this.startNextAutoUnlockWalk();
+
+  private startNextAutoUnlockWalk() {
+    // The first visit must remain visible after delivery and the first guide.
+    if (this.autoUnlockArrivalPause || this.autoUnlockTargetTheme || !this.autoUnlockQueue.length) return;
+    if (this.embeddedMode && (hasQueuedArtwork() ||
+        (this.unlockedThemes.has('sprout') && this.earnedBadgeCount > 0 && !guideComplete('theme')))) return;
+    while (!this.autoUnlockTargetTheme && this.autoUnlockQueue.length > 0) {
+      const themeId = this.autoUnlockQueue.shift();
+      if (!themeId) return;
+      const target = findSceneForTheme(themeId);
+      if (!target || this.discoveredThemeIds.has(themeId)) continue;
+      this.autoUnlockTargetTheme = themeId;
+      window.dispatchEvent(new CustomEvent('pikipick:secret-land-theme-unlocked', {
+        detail: {
+          themeId,
+          label: target.zone.label,
+          earnedBadgeCount: this.earnedBadgeCount,
+          requiredBadgeCount: this.requiredBadgesByTheme.get(themeId)?.count ?? null,
+        },
       }));
     }
   }
@@ -2209,10 +2274,11 @@ class SproutHillScene extends Phaser.Scene {
     const unlockedThemes = new Set<string>();
     this.earnedBadgeCount = Math.max(0, snapshot.earned_badge_count ?? 0);
     this.requiredBadgesByTheme.clear();
-    const newlyUnlocked: Array<{ id: string; label: string; order: number; required: number | null }> = [];
+    const pendingUnlockWalks: Array<{ id: string; label: string; order: number; required: number | null }> = [];
     snapshot.themes.forEach(theme => {
       const phaserId = phaserIds[theme.theme_slug];
       if (!phaserId) return;
+      if (theme.discovered_at) this.discoveredThemeIds.add(phaserId);
       this.requiredBadgesByTheme.set(phaserId, {
         count: typeof theme.required_badges === 'number' ? theme.required_badges : null,
         active: theme.is_active !== false,
@@ -2228,11 +2294,10 @@ class SproutHillScene extends Phaser.Scene {
       }
       unlockedThemes.add(phaserId);
       const alreadyUnlocked = previouslyUnlocked.has(phaserId);
-      // The initial server snapshot restores the unlocked world but must not
-      // replay a one-time unlock celebration on every re-entry.  Only a
-      // later snapshot can represent a newly earned theme.
-      if (!isInitialSnapshot && !alreadyUnlocked && !theme.discovered_at) {
-        newlyUnlocked.push({ id: phaserId, label: theme.theme_name ?? findSceneForTheme(phaserId)?.zone.label ?? phaserId, order: theme.theme_order ?? 0, required: theme.required_badges ?? null });
+      // Entering the world with an unlocked, undiscovered theme is a pending
+      // first visit. Keep it in the real walk queue; visited themes never replay.
+      if (!theme.discovered_at) {
+        pendingUnlockWalks.push({ id: phaserId, label: theme.theme_name ?? findSceneForTheme(phaserId)?.zone.label ?? phaserId, order: theme.theme_order ?? 0, required: theme.required_badges ?? null });
       }
       if ((isInitialSnapshot || alreadyUnlocked || theme.discovered_at) && cloud) {
         this.revealingThemes.delete(phaserId);
@@ -2248,13 +2313,8 @@ class SproutHillScene extends Phaser.Scene {
     this.unlockedThemes = unlockedThemes;
     this.rewardSnapshotInitialized = true;
     this.renderThemeClouds();
-    if (newlyUnlocked.length > 0) {
-      const ordered = newlyUnlocked.sort((a, b) => a.order - b.order);
-      const next = ordered[0];
-      window.dispatchEvent(new CustomEvent('pikipick:secret-land-theme-unlocked', {
-        detail: { themeId: next.id, label: next.label, earnedBadgeCount: this.earnedBadgeCount, requiredBadgeCount: next.required },
-      }));
-    }
+    const ordered = pendingUnlockWalks.sort((a, b) => a.order - b.order);
+    this.queueAutoUnlockWalks(ordered);
   }
 
   private renderThemeClouds(time = 0) {
@@ -2388,6 +2448,7 @@ class SproutHillScene extends Phaser.Scene {
     if (this.downloadRouteListener) window.removeEventListener('pikipick:download-phaser-route', this.downloadRouteListener);
     if (this.adjustWidthListener) window.removeEventListener('pikipick:adjust-phaser-route-width', this.adjustWidthListener);
     if (this.rewardsListener) window.removeEventListener('pikipick:rewards-updated', this.rewardsListener);
+    window.removeEventListener('pikipick:reward-animation-updated', this.resumeUnlockWalk);
     if (this.rigControlListener) window.removeEventListener('pikipick:rig-control', this.rigControlListener);
     if (this.rigThemeListener) window.removeEventListener('pikipick:rig-theme-jump', this.rigThemeListener);
     if (this.areaControlListener) window.removeEventListener('pikipick:walkable-area-control', this.areaControlListener);
@@ -2953,7 +3014,9 @@ export function SecretLandPhaserScene({ embedded = false, openOverlay, closeOver
     const timer = window.setInterval(() => void syncRewards(), 5000);
     const handleThemeChanged = (event: Event) => {
       if (devWalkTestMode) return;
-      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      const detail = (event as CustomEvent<{ id?: string; autoWalk?: boolean; canDiscover?: boolean }>).detail;
+      if (detail?.autoWalk || !detail?.canDiscover) return;
+      const id = detail?.id;
       const slugs: Record<string, string> = { sprout: 'sprout-hill', spring: 'magic-spring', bridge: 'rainbow-bridge', castle: 'cloud-garden', gate: 'starlight-palace' };
       if (id && slugs[id]) {
         void learningRecordingService.markThemeDiscovered(slugs[id]).then(snapshot => {

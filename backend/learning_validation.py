@@ -290,6 +290,17 @@ def validate_learning_round(
         raise LearningValidationError(
             "Round details must be an object"
         )
+    allowed_fields = {
+        "problem_id", "level", "attempt_index", "rule_id", "used_hint", "help_stage",
+        "touch_events", "selected_answer", "round_active_elapsed_ms", "time_quality",
+        "duration_measure",
+    }
+    if "recognition_error" in details:
+        raise LearningValidationError(
+            "Recognition errors must not be represented as scored learning results"
+        )
+    if set(details) - allowed_fields:
+        raise LearningValidationError("Round details contain unsupported fields")
 
     problem_id = details.get("problem_id")
 
@@ -331,6 +342,19 @@ def validate_learning_round(
         raise LearningValidationError(
             "Hint flag must be boolean"
         )
+
+    if "help_stage" in details and details["help_stage"] not in {"hint", "answer_revealed"}:
+        raise LearningValidationError("Help stage is invalid")
+    active_elapsed = details.get("round_active_elapsed_ms")
+    if active_elapsed is not None and (type(active_elapsed) is not int or not 0 <= active_elapsed <= 2147483647):
+        raise LearningValidationError("Round active elapsed time is invalid")
+    if "time_quality" in details and details["time_quality"] != "client_monotonic_foreground":
+        raise LearningValidationError("Round time quality is invalid")
+    if (active_elapsed is None) != ("time_quality" not in details):
+        raise LearningValidationError("Round time quality must accompany active elapsed time")
+    if ("duration_measure" in details
+            and details["duration_measure"] != "visible_problem_attempt_interval"):
+        raise LearningValidationError("Attempt duration measure is invalid")
 
     touches = details.get("touch_events")
 

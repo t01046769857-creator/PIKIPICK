@@ -1,6 +1,14 @@
-.game-badge-notice { position: fixed; z-index: 120; top: max(0.5rem, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; padding: .35rem .8rem; border: 2px solid #e9c977; border-radius: 1rem; background: #fff9e9; color: #65432e; box-shadow: 0 4px 18px #66420f44; pointer-events: none; animation: game-badge-arrive .3s ease-out; }
-.game-badge-notice__glow { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; background: radial-gradient(circle, #fff1a9 30%, transparent 72%); }
-.game-badge-notice img { width: 3rem; height: 3rem; object-fit: contain; }
-.game-badge-notice strong, .game-badge-notice small { display: block; }
-@keyframes game-badge-arrive { from { opacity: 0; transform: translate(-50%, -.4rem) scale(.92); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
-@media (prefers-reduced-motion: reduce) { .game-badge-notice { animation: none; } }
+.game-badge-notice { position: fixed; z-index: 120; top: 50%; left: 50%; width: min(88vw, 460px); min-height: 280px; box-sizing: border-box; transform: translate(-50%, -50%); display: grid; justify-items: center; align-content: center; gap: .35rem; padding: 1.1rem 1.4rem 1.25rem; overflow: hidden; border: 3px solid #f0ce6e; border-radius: 2rem; background: radial-gradient(circle at 50% 34%, #fffbe4 0, #fff4c9 56%, #ffeab0 100%); color: #65432e; box-shadow: 0 14px 48px #56351550, inset 0 0 24px #ffffffb0; pointer-events: none; animation: game-badge-arrive .42s cubic-bezier(.18,.86,.28,1.18); }
+.game-badge-notice__glow { position: relative; z-index: 1; display: grid; place-items: center; width: clamp(112px, 24vw, 158px); height: clamp(112px, 24vw, 158px); border-radius: 50%; background: radial-gradient(circle, #fff0a3 28%, #ffdf6980 56%, transparent 74%); animation: game-badge-bounce 1.2s ease-in-out infinite alternate; }
+.game-badge-notice__glow img { width: 88%; height: 88%; object-fit: contain; filter: drop-shadow(0 8px 7px #70431d50); }
+.game-badge-notice__piki { position: absolute; z-index: 2; left: .45rem; bottom: .3rem; transform: scale(.84); transform-origin: bottom left; }
+.game-badge-notice__copy { position: relative; z-index: 3; display: grid; justify-items: center; text-align: center; text-shadow: 0 1px #fff; }
+.game-badge-notice__copy strong { font-size: clamp(1.35rem, 4vw, 1.8rem); line-height: 1.1; font-weight: 950; }
+.game-badge-notice__copy small { margin-top: .22rem; font-size: clamp(1rem, 3vw, 1.2rem); font-weight: 800; }
+.game-badge-notice__sparkles { position: absolute; top: 12%; left: 8%; color: #efb933; font-size: 1.35rem; letter-spacing: .3rem; animation: game-badge-sparkle .9s ease-in-out infinite alternate; }
+.game-badge-notice__sparkles--bottom { top: auto; bottom: 17%; left: auto; right: 7%; color: #f49a63; animation-delay: .3s; }
+@keyframes game-badge-arrive { from { opacity: 0; transform: translate(-50%, -46%) scale(.72); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes game-badge-bounce { from { transform: translateY(4px) scale(.96); } to { transform: translateY(-5px) scale(1.04); } }
+@keyframes game-badge-sparkle { from { opacity: .45; transform: scale(.8) rotate(-8deg); } to { opacity: 1; transform: scale(1.12) rotate(8deg); } }
+@media (max-width: 600px) { .game-badge-notice { min-height: 236px; padding: .8rem 1rem; border-radius: 1.6rem; } .game-badge-notice__piki { transform: scale(.62); } }
+@media (prefers-reduced-motion: reduce) { .game-badge-notice, .game-badge-notice__glow, .game-badge-notice__sparkles { animation: none; } }

@@ -4,6 +4,7 @@ from pathlib import Path
 import socket
 import ssl
 import threading
+import tempfile
 import time
 import unittest
 from datetime import timedelta
@@ -89,6 +90,17 @@ class ApiTests(unittest.TestCase):
                 "round_index": 1, "success": True, "occurred_at": "2026-11-13T10:00:00+09:00",
                 "details": {"mode": "WIN", "opponent": "ROCK", "player": "PAPER"}}
 
+    def test_spa_refresh_does_not_mask_missing_service_or_review_routes(self):
+        with tempfile.TemporaryDirectory() as directory, patch('backend.main.FRONTEND_DIST_DIR', Path(directory)):
+            (Path(directory) / 'index.html').write_text('<main>PIKIPICK</main>', encoding='utf8')
+            with urlopen(self.api.url + '/play/world', timeout=5) as response:
+                self.assertIn(b'PIKIPICK', response.read())
+            for path in ('/api/not-found', '/health/missing', '/assets/missing.png', '/__review/start',
+                         '/__isolated_identity', '/dev/chest-attraction-lab'):
+                with self.subTest(path=path), self.assertRaises(HTTPError) as caught:
+                    urlopen(self.api.url + path, timeout=5)
+                self.assertEqual(caught.exception.code, 404)
+
     def test_health_and_activity_catalog(self):
         self.assertEqual(self.api.request("GET", "/health")[0], 200)
         status, health = self.api.request("GET", "/health/db")
@@ -138,6 +150,18 @@ class ApiTests(unittest.TestCase):
         status, second = self.api.request("GET", endpoint + "?after_sequence=1", token=session["session_token"])
         self.assertEqual(second["events"][0]["sequence"], 2)
 
+    def test_event_timestamp_matches_persisted_precision_on_retry(self):
+        session = self.session()
+        endpoint = f"/api/sessions/{session['id']}"
+        result = self.result()
+        result["occurred_at"] = "2026-11-13T10:00:00.987654+09:00"
+        status, stored = self.api.request("POST", endpoint + "/events", result, session["session_token"])
+        self.assertEqual(status, 201, stored)
+        self.assertEqual(stored["occurred_at"], "2026-11-13T01:00:00+00:00")
+        status, replayed = self.api.request("POST", endpoint + "/events", result, session["session_token"])
+        self.assertEqual(status, 200, replayed)
+        self.assertEqual(replayed["id"], stored["id"])
+
     def test_session_retry_is_idempotent(self):
         original = self.session()
         status, repeated = self.api.request("POST", "/api/sessions", self.session_body)
@@ -145,6 +169,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(original["id"], repeated["id"])
         self.session_body["mode"] = "LOSE"
         self.assertEqual(self.api.request("POST", "/api/sessions", self.session_body)[0], 409)
+
+    def test_session_data_origin_is_server_controlled_and_retryable(self):
+        self.session_body["details"] = {"data_origin": "actual", "review_case": "source-contract"}
+        status, created = self.api.request("POST", "/api/sessions", self.session_body)
+        self.assertEqual(status, 201)
+        self.assertEqual(created["details"]["data_origin"], "synthetic")
+        self.assertEqual(created["details"]["review_case"], "source-contract")
+        status, replayed = self.api.request("POST", "/api/sessions", self.session_body)
+        self.assertEqual(status, 200)
+        self.assertEqual(replayed["id"], created["id"])
+        self.assertEqual(replayed["details"]["data_origin"], "synthetic")
 
     def test_manager_can_read_only_explicitly_approved_home_history(self):
         home = self.session()
@@ -183,9 +218,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.api.request("GET", "/api/sessions/" + str(uuid4()), token="wrong")[0], 404)
         result = self.result()
         self.assertEqual(self.api.request("POST", endpoint + "/events", result, session["session_token"])[0], 201)
-        result["details"]["note"] = "changed"
+        result["occurred_at"] = "2026-11-13T10:00:01+09:00"
         self.assertEqual(self.api.request("POST", endpoint + "/events", result, session["session_token"])[0], 409)
         self.assertEqual(self.api.request("POST", endpoint + "/events", self.result(), session["session_token"])[0], 409)
+        unsupported_detail = self.result(2)
+        unsupported_detail["details"]["note"] = "not part of the RPS event contract"
+        self.assertEqual(self.api.request("POST", endpoint + "/events", unsupported_detail,
+                                          session["session_token"])[0], 422)
         invalid = self.result(2)
         invalid["success"] = False
         self.assertEqual(self.api.request("POST", endpoint + "/events", invalid, session["session_token"])[0], 422)
@@ -198,6 +237,14 @@ class ApiTests(unittest.TestCase):
         status, error = self.api.request("POST", "/api/sessions", {"mode": "WIN", "session_token": secret})
         self.assertEqual(status, 422)
         self.assertNotIn(secret, json.dumps(error))
+
+    def test_event_details_reject_direct_identity_fields(self):
+        session = self.session()
+        payload = self.result()
+        payload["details"]["player_id"] = session["player_id"]
+        status, _ = self.api.request("POST", f"/api/sessions/{session['id']}/events",
+                                     payload, session["session_token"])
+        self.assertEqual(status, 422)
 
     def test_all_modes_and_gesture_results(self):
         beats = {"ROCK": "SCISSORS", "SCISSORS": "PAPER", "PAPER": "ROCK"}

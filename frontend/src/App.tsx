@@ -22,10 +22,17 @@ import { readSavedRecords, saveRecords } from './game/records';
 import { useGameRecording } from './game/useGameRecording';
 import { gestureLabel } from './game/rules';
 import { playCelebrationChime, playChoiceRhythm } from './game/rhythm';
+import { readSoundEnabled, saveSoundEnabled } from './game/audioSettings';
+import { audioManager } from './game/audioManager';
+import { pendingAwardedBadgeCount } from './game/rewards/rewardEventBuffer';
 import type { GameInput, GameMode, Gesture, Phase } from './game/types';
 import { isLearningGameId, type LearningGameId } from './game/learning/types';
 import { fetchContentCatalog, type ApiContent } from './game/contentCatalog';
 import { readLastLearningGame } from './game/learning/storage';
+import { readInstitutionPlay } from './game/institutionPlay';
+import { readParticipantDailyPlan, type ParticipantDailyPlan } from './game/participantPlan';
+import { ChildDailyPlanConfirmation } from './components/ChildDailyPlanConfirmation';
+import { DailyGuidanceExperience, type FreePlayGuidanceActivity } from './components/DailyGuidanceExperience';
 import './styles.css';
 
 const modes: { id: GameMode; title: string; description: string }[] = [
@@ -33,8 +40,30 @@ const modes: { id: GameMode; title: string; description: string }[] = [
   { id: 'LOSE', title: '지기', description: '피키에게 져 보자!' },
   { id: 'DRAW', title: '비기기', description: '피키와 똑같이 내 보자!' },
 ];
+
+function freePlayGuidanceActivity(state: GameState): FreePlayGuidanceActivity | null {
+  if (state.phase === 'LEARNING_PLAY') {
+    const activity = {
+      MUK_JJI_PPA: { feature: 'muk-jji-ppa', version: '1.0.0', title: '묵찌빠' },
+      COUNTING: { feature: 'finger-count', version: '1.0.0', title: '수 세기' },
+      NUMBER: { feature: 'number-play', version: '1.0.0', title: '숫자 놀이' },
+      PATTERN: { feature: 'pattern-order', version: '1.0.0', title: '패턴 놀이' },
+    } as const;
+    return state.learningGameId ? activity[state.learningGameId] : null;
+  }
+  if (state.phase === 'IMAGINATION_EXPRESSION') {
+    return { feature: 'imagination-expression', version: '1.0.0', title: '상상표현놀이' };
+  }
+  if (state.phase === 'MODE_SELECT' || state.phase === 'PLAYING' || state.phase === 'RESULT') {
+    return { feature: 'rock-paper-scissors', version: '1.0.0', title: '가위바위보' };
+  }
+  return null;
+}
+
 const gestures: Gesture[] = ['ROCK', 'SCISSORS', 'PAPER'];
 const devMode = import.meta.env.DEV;
+type ChildPlanGate = { status: 'idle' } | { status: 'loading' }
+  | { status: 'ready'; plan: ParticipantDailyPlan } | { status: 'error'; message: string };
 
 export function phaseForPlayPath(pathname: string, search = ''): Phase {
   if (pathname === '/play/world') return 'SECRET_LAND';
@@ -48,17 +77,21 @@ export function phaseForPlayPath(pathname: string, search = ''): Phase {
 }
 
 export default function App({ initialPhase = 'START', initialLearningGameId }: { initialPhase?: Phase; initialLearningGameId?: LearningGameId }) {
+  const institutionHandoff = readInstitutionPlay();
   const [state, dispatch] = useReducer(gameReducer, initialState, (baseState) => {
     const savedRecords = readSavedRecords();
     return { ...baseState, ...(savedRecords ?? {}), phase: initialPhase, learningGameId: initialLearningGameId ?? null };
   });
   const [confirmingReset, setConfirmingReset] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(readSoundEnabled);
   const [imaginationMenuActive, setImaginationMenuActive] = useState(initialPhase === 'IMAGINATION_EXPRESSION');
   const [comingSoonActivity, setComingSoonActivity] = useState<ActivityItem | null>(null);
   const [selectedSecretBadge, setSelectedSecretBadge] = useState<SecretBadge | null>(null);
   const [routeCatalog, setRouteCatalog] = useState<ApiContent[] | null>(null);
   const [routeCatalogResolved, setRouteCatalogResolved] = useState(false);
+  const [pendingRewards, setPendingRewards] = useState(pendingAwardedBadgeCount);
+  const [planHandoffPending, setPlanHandoffPending] = useState(false);
+  const [childPlanGate, setChildPlanGate] = useState<ChildPlanGate>({ status: 'idle' });
   const navigationId = useRef(crypto.randomUUID());
   const navigationDepth = useRef(0);
   const pendingScreen = useRef(false);
@@ -72,10 +105,74 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   const feedbackTimer = useRef<number | null>(null);
   const gameScreen = state.phase === 'PLAYING' || state.phase === 'RESULT';
   const partyMoment = state.phase === 'RESULT' && state.result?.success === true && state.successCount > 0 && state.successCount % 5 === 0;
-  useGameRecording(state);
+  useGameRecording(state, () => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' }), setPlanHandoffPending);
 
   useEffect(() => {
     if (devMode) installMetricsDevtools();
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => setPendingRewards(pendingAwardedBadgeCount());
+    window.addEventListener('pikipick:badge-earned', refresh);
+    window.addEventListener('pikipick:reward-animation-updated', refresh);
+    refresh();
+    return () => {
+      window.removeEventListener('pikipick:badge-earned', refresh);
+      window.removeEventListener('pikipick:reward-animation-updated', refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    saveSoundEnabled(soundEnabled);
+    audioManager.setEnabled(soundEnabled);
+  }, [soundEnabled]);
+
+  useEffect(() => () => audioManager.stopAll(), []);
+
+  useEffect(() => {
+    if (!soundEnabled) return;
+    if (state.phase === 'SECRET_LAND' || state.phase === 'BADGE_COLLECTION') {
+      void audioManager.playLoop('secretLand');
+      void audioManager.playLoop('gardenBreeze');
+    } else {
+      audioManager.stopChannel('ambient');
+      if (state.phase !== 'PLAYING') audioManager.stopChannel('rhythm');
+      if (state.phase === 'START' || state.phase === 'ACTIVITY_SELECT') void audioManager.playLoop('welcome');
+      else void audioManager.playLoop('playful');
+    }
+    if (state.phase !== 'PLAYING') audioManager.stopChannel('rhythm');
+  }, [soundEnabled, state.phase]);
+
+  useEffect(() => {
+    const onThemeUnlocked = (event: Event) => {
+      void event;
+      void audioManager.play('themeUnlock');
+    };
+    const onLockedTheme = () => { void audioManager.play('retryGentle'); };
+    const onThemeChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: unknown }>).detail;
+      if (detail?.id === 'spring') {
+        void audioManager.playLoop('secretLand');
+        void audioManager.playLoop('springWater');
+      } else if (detail?.id === 'castle') {
+        void audioManager.playLoop('cloudGarden');
+        void audioManager.playLoop('gardenBreeze');
+      } else if (detail?.id === 'gate') {
+        void audioManager.playLoop('starlightPalace');
+        void audioManager.playLoop('starShimmer');
+      } else {
+        void audioManager.playLoop('secretLand');
+        void audioManager.playLoop('gardenBreeze');
+      }
+    };
+    window.addEventListener('pikipick:secret-land-theme-unlocked', onThemeUnlocked);
+    window.addEventListener('pikipick:secret-land-locked-attempt', onLockedTheme);
+    window.addEventListener('pikipick:phaser-theme-changed', onThemeChanged);
+    return () => {
+      window.removeEventListener('pikipick:secret-land-theme-unlocked', onThemeUnlocked);
+      window.removeEventListener('pikipick:secret-land-locked-attempt', onLockedTheme);
+      window.removeEventListener('pikipick:phaser-theme-changed', onThemeChanged);
+    };
   }, []);
 
   useEffect(() => {
@@ -137,7 +234,15 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
     const path = state.phase === 'START' ? '/play' : state.phase === 'SECRET_LAND' ? '/play/world'
       : state.phase === 'ACTIVITY_SELECT' ? '/play/games' : state.phase === 'IMAGINATION_EXPRESSION' ? '/play/imagination'
         : state.phase === 'LEARNING_PLAY' ? `/play/learning?game=${encodeURIComponent(state.learningGameId ?? 'MUK_JJI_PPA')}` : null;
-    if (path && `${window.location.pathname}${window.location.search}` !== path) window.history.replaceState(window.history.state, '', path);
+    const rewardReviewQuery = import.meta.env.DEV
+      && state.phase === 'SECRET_LAND'
+      && new URLSearchParams(window.location.search).get('rewardDebug') === '1'
+      ? '?rewardDebug=1'
+      : '';
+    const target = path === '/play/world' ? `${path}${rewardReviewQuery}` : path;
+    if (target && `${window.location.pathname}${window.location.search}` !== target) {
+      window.history.replaceState(window.history.state, '', target);
+    }
   }, [state.phase, state.learningGameId]);
 
   useEffect(() => {
@@ -146,7 +251,13 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   }, [state.phase, state.roundId, soundEnabled]);
 
   useEffect(() => {
-    if (state.phase !== 'RESULT' || !state.result?.success) return undefined;
+    if (state.phase !== 'RESULT' || !soundEnabled) return;
+    void audioManager.play(state.result?.success ? 'success' : 'retryGentle');
+    if (state.result?.success && partyMoment) void audioManager.play('encourage');
+  }, [state.phase, state.inputSequence, state.result?.success, partyMoment, soundEnabled]);
+
+  useEffect(() => {
+    if (state.phase !== 'RESULT' || !state.result?.success || planHandoffPending) return undefined;
     // 성공 결과를 충분히 보여 준 뒤에만 다음 문제로 진행한다.
     feedbackTimer.current = window.setTimeout(() => {
       const requestedAt = devMode ? performance.now() : undefined;
@@ -157,7 +268,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
       if (feedbackTimer.current !== null) window.clearTimeout(feedbackTimer.current);
       feedbackTimer.current = null;
     };
-  }, [state.phase, state.inputSequence, state.result?.success]);
+  }, [state.phase, state.inputSequence, state.result?.success, planHandoffPending]);
 
   useEffect(() => {
     if (!partyMoment || !soundEnabled) return undefined;
@@ -195,6 +306,10 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   };
 
   const navigate = (action: GameAction) => {
+    if (action.type === 'OPEN_RPS_MODE_SELECT' || action.type === 'OPEN_LEARNING_GAME'
+      || action.type === 'OPEN_IMAGINATION_EXPRESSION') void audioManager.play('playStart');
+    if (action.type === 'NAVIGATE' && action.phase === 'SECRET_LAND') void audioManager.play('themeUnlock');
+    if (action.type === 'NAVIGATE' && action.phase === 'BADGE_COLLECTION') void audioManager.play('pageTurn');
     navigationDepth.current += 1;
     pendingScreen.current = true;
     layerRef.current = null;
@@ -244,7 +359,26 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
     if (phase[destination] !== state.phase) navigate({ type: 'NAVIGATE', phase: phase[destination] });
   }}/>;
 
-  if (state.phase === 'START') return <PikiIntroScene soundEnabled={soundEnabled} navigation={navigation} onBegin={() => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })} />;
+  if (state.phase === 'START') {
+    if (childPlanGate.status === 'loading') return <ChildDailyPlanConfirmation plan={null} currentItemId="" loading onConfirm={() => {}} />;
+    if (childPlanGate.status === 'error') return <ChildDailyPlanConfirmation plan={null} currentItemId="" error={childPlanGate.message} onConfirm={() => {}} />;
+    if (childPlanGate.status === 'ready') return <ChildDailyPlanConfirmation
+      plan={childPlanGate.plan}
+      currentItemId={institutionHandoff?.planItemId ?? ''}
+      onConfirm={() => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })}
+    />;
+    return <PikiIntroScene soundEnabled={soundEnabled} navigation={navigation} onBegin={() => {
+      if (institutionHandoff?.planId && institutionHandoff.planItemId) {
+        setChildPlanGate({ status: 'loading' });
+        void readParticipantDailyPlan(institutionHandoff).then(plan => setChildPlanGate({ status: 'ready', plan }))
+          .catch(() => setChildPlanGate({
+            status: 'error', message: '오늘의 놀이와 담당 권한을 확인하지 못했어요. 교사 화면에서 다시 확인해 주세요.',
+          }));
+      } else {
+        navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' });
+      }
+    }} />;
+  }
 
   const resultMessage = state.result
     ? (state.result.success ? feedback.success : feedback.retry)[state.roundId % (state.result.success ? feedback.success.length : feedback.retry.length)]
@@ -272,12 +406,20 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
   }
 
   const isImaginationMenu = state.phase === 'IMAGINATION_EXPRESSION' && imaginationMenuActive;
+  const guidanceActive = (state.phase === 'ACTIVITY_SELECT' && Boolean(institutionHandoff)) || state.phase === 'MODE_SELECT'
+    || state.phase === 'PLAYING' || state.phase === 'RESULT' || state.phase === 'LEARNING_PLAY'
+    || (state.phase === 'IMAGINATION_EXPRESSION' && !isImaginationMenu);
+  const freeGuidanceActivity = freePlayGuidanceActivity(state);
 
   return <main className={`app-shell app-shell--game-flow ${gameScreen ? 'app-shell--game' : ''} ${state.phase === 'SECRET_LAND' ? 'app-shell--secret-land' : ''} ${isImaginationMenu ? 'app-shell--imagination' : ''}`}>
-    <GameBadgeNotice />
+    <DailyGuidanceExperience active={guidanceActive} handoff={institutionHandoff} freeActivity={freeGuidanceActivity} />
+    {state.phase !== 'SECRET_LAND' && state.phase !== 'BADGE_COLLECTION' && <GameBadgeNotice />}
     <header className={`topbar ${state.phase === 'BADGE_COLLECTION' ? 'topbar--badge-collection' : ''}`}>
       <div className="app-brand"><BrandLogo />{state.phase === 'SECRET_LAND' ? <div className="secret-land-header-title"><h1>피키픽 비밀나라</h1><p>다섯 테마 탐험길</p></div> : isImaginationMenu ? <div className="imagination-header-title"><h1>상상표현놀이</h1><p>고르고, 만들고, 마음껏 표현해요</p></div> : <h1>{state.phase === 'BADGE_COLLECTION' ? '피키픽 비밀나라' : state.phase === 'IMAGINATION_EXPRESSION' ? '상상표현놀이' : state.phase === 'ACTIVITY_SELECT' ? '피키픽 놀이마을' : state.phase === 'LEARNING_PLAY' ? '함께 배우는 놀이' : '피키와 가위바위보'}</h1>}</div>
       <div className="game-header-tools">
+        {state.phase !== 'SECRET_LAND' && state.phase !== 'BADGE_COLLECTION' && <button type="button" className="story-secret-entry" onClick={() => navigate({ type: 'NAVIGATE', phase: 'SECRET_LAND' })}>
+          <StoryIcon name="secret" /><span>비밀나라</span>{pendingRewards > 0 && <b aria-label="새 배지가 기다리고 있어요">새 배지</b>}
+        </button>}
         {state.phase !== 'MODE_SELECT' && state.phase !== 'SECRET_LAND' && state.phase !== 'BADGE_COLLECTION' && !isImaginationMenu && <SuccessStars count={state.successCount} partyCount={state.partyCount} roundId={state.roundId} celebrating={partyMoment} />}
         {(state.phase === 'BADGE_COLLECTION' || state.phase === 'SECRET_LAND' || isImaginationMenu) && <button type="button" className="story-round-button story-back-inline" aria-label="이전 화면" onClick={goBack}><StoryIcon name="back"/></button>}
         {navigation}
@@ -303,7 +445,7 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
         </div>
       </div>}
 
-      {state.phase === 'ACTIVITY_SELECT' && <ActivitySelection onSelect={activity => {
+      {state.phase === 'ACTIVITY_SELECT' && <ActivitySelection allowedActivitySlug={institutionHandoff?.planId ? institutionHandoff.activitySlug : undefined} onSelect={activity => {
         if (activity.status !== 'READY') {
           pushLayer('modal');
           setComingSoonActivity(activity);
@@ -320,7 +462,8 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
 
       {state.phase === 'IMAGINATION_EXPRESSION' && <ImaginationExpressionPlay onBack={goBack} onMenuStateChange={setImaginationMenuActive} onEnterStep={() => pushLayer('imagination')} registerBack={handler => { imaginationBack.current = handler; }} />}
 
-      {state.phase === 'LEARNING_PLAY' && <LearningGames gameId={learningGameId} onBack={goBack} />}
+      {state.phase === 'LEARNING_PLAY' && <LearningGames gameId={learningGameId} onBack={goBack}
+        onNextActivity={gameId => dispatch({ type: 'OPEN_LEARNING_GAME', gameId })} />}
 
       {state.phase === 'SECRET_LAND' && <LxpSecretLandDashboard
         successCount={state.successCount}

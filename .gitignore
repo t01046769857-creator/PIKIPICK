@@ -27,6 +27,9 @@ data/PIKIPICK_nuri_rag_source_pdfs.zip
 backups/
 backend/.pytest_cache/
 backend/test-results/
+backend/runtime/phase01-review.sqlite3
+backend/runtime/phase01-review.sqlite3-wal
+backend/runtime/phase01-review.sqlite3-shm
 /.tmp/
 
 .tmp/piki-hand-review/

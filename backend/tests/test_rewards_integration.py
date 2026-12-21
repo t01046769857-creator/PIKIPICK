@@ -64,7 +64,13 @@ class RewardIntegrationTests(unittest.TestCase):
         saved = {**empty, 'revision':2, 'content_count':1}
         payload, result = send(3, 'creative_work_saved', saved)
         self.assertIn('draft-v1:EXPRESSION:ROCK', result['reward_delta']['awarded_badges'])
-        self.assertEqual(self.api.request('POST', endpoint, payload, token)[0], 200)
+        status, replay = self.api.request('POST', endpoint, payload, token)
+        self.assertEqual(status, 200)
+        self.assertEqual(replay['id'], result['id'])
+        self.assertEqual(replay['reward_delta']['awarded_badges'], [])
+        self.assertCountEqual(replay['session_awarded_badges'],
+                              first['reward_delta']['awarded_badges'] + result['reward_delta']['awarded_badges'])
+        self.assertNotIn('session_awarded_badges', result)
         send(4, 'creative_activity_started', {'activity_id':'magic-garden'})
         _, result = send(5, 'creative_activity_started', {'activity_id':'block-workshop'})
         self.assertIn('draft-v1:EXPRESSION:SCISSORS', result['reward_delta']['awarded_badges'])

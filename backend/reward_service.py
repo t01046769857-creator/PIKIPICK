@@ -22,8 +22,8 @@ REWARD_TABLES = {
 
 
 def reward_schema_available(db: Session) -> bool:
-    bind = db.get_bind()
-    return all(inspect(bind).has_table(table) for table in REWARD_TABLES)
+    inspector = inspect(db.connection())
+    return all(inspector.has_table(table) for table in REWARD_TABLES)
 
 
 def _player_sessions(db: Session, player_id: str) -> list[tuple[PlaySession, str]]:
@@ -225,6 +225,18 @@ def reconcile_rewards(db: Session, player_id: str, source_session_id: str | None
             unlocked_themes.append(rule.theme_slug)
         preceding = qualifies or row is not None
     return {"awarded_badges": awarded, "unlocked_themes": unlocked_themes}
+
+
+def session_award_slugs(db: Session, player_id: str, session_id: str) -> list[str]:
+    """Recover only persisted awards from this authenticated session on replay."""
+    if not reward_schema_available(db):
+        return []
+    return list(db.scalars(
+        select(BadgeDefinition.slug)
+        .join(PlayerBadge, PlayerBadge.badge_id == BadgeDefinition.id)
+        .where(PlayerBadge.player_id == player_id, PlayerBadge.source_session_id == session_id)
+        .order_by(PlayerBadge.earned_at, BadgeDefinition.slug)
+    ))
 
 
 def reward_snapshot(db: Session, player_id: str) -> dict:

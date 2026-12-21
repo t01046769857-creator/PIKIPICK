@@ -1,0 +1,5 @@
+.reward-interaction-review { position: fixed; z-index: 180; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: min(360px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px; border: 2px dashed #8a5a3f; border-radius: 16px; background: #fff9e9f2; color: #543b30; box-shadow: 0 4px 16px #3f281d35; }
+.reward-interaction-review > strong, .reward-interaction-review > small { display: block; }
+.reward-interaction-review > small { margin: 3px 0 8px; font-size: .72rem; }
+.reward-interaction-review > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.reward-interaction-review button { min-height: 44px; padding: 7px 9px; border: 1px solid #79523b; border-radius: 10px; background: #f3e4c5; color: #543b30; font: inherit; font-size: .75rem; font-weight: 800; cursor: pointer; }

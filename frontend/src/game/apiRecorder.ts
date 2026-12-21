@@ -1,9 +1,12 @@
 import { apiBase } from '../apiBase';
 import type { GameState } from './reducer';
 import type { GameMode } from './types';
-import { clearInstitutionPlay, readInstitutionPlay, type InstitutionPlayHandoff } from './institutionPlay';
+import { clearInstitutionPlay, institutionPlanLink, readInstitutionPlay, type InstitutionPlanLink, type InstitutionPlayHandoff } from './institutionPlay';
 import { rockPaperScissorsRuntime, type ContentRuntime } from './contentRuntime';
-import { publishAwardedBadges } from './rewards/rewardEventBuffer';
+import { type AwardReceipt, activeRewardPlayerId, publishAwardedBadges, receiptBadges, rememberRewardSession } from './rewards/rewardEventBuffer';
+import { readParticipantDailyPlan, requestNextPlanActivity } from './participantPlan';
+import type { InstitutionHandoffResult } from './institutionPlay';
+import { recordConfirmedGuestParticipation } from './adaptiveGuidance';
 
 export const outboxKey = 'pikipick.api.outbox.v1';
 const playerKey = 'pikipick.api.player.v1';
@@ -21,8 +24,8 @@ interface RecordedEvent {
   occurred_at: string; round_index?: number; success?: boolean; details: Record<string, unknown>;
 }
 interface PendingSession {
-  request: SessionRequest; serverId?: string; nextSequence: number;
-  closed: boolean; events: RecordedEvent[];
+  request: SessionRequest; serverId?: string; planLink?: InstitutionPlanLink; nextSequence: number;
+  closed: boolean; events: RecordedEvent[]; plannedItem?: boolean;
 }
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
 type Transport = (input: string, init: RequestInit) => Promise<Response>;
@@ -45,6 +48,10 @@ function restore(storage: Storage | undefined, runtime: ContentRuntime): Pending
       && ['WIN', 'LOSE', 'DRAW'].includes(item.request?.mode)
       && (item.serverId === undefined || uuidPattern.test(item.serverId))
       && typeof item.closed === 'boolean'
+      && (item.plannedItem === undefined || typeof item.plannedItem === 'boolean')
+      && (item.planLink === undefined || (!!item.planLink && uuidPattern.test(item.planLink.playerId)
+        && uuidPattern.test(item.planLink.planId) && uuidPattern.test(item.planLink.itemId)
+        && typeof item.planLink.token === 'string' && item.planLink.token.length >= 32))
       && Number.isInteger(item.nextSequence) && item.nextSequence > 0
       && Array.isArray(item.events) && item.events.length <= maxEvents
       && item.events.every((event: RecordedEvent) => event && uuidPattern.test(event.client_event_id)
@@ -65,6 +72,7 @@ export class GameApiRecorder {
   private warned = false;
   private playerId: string;
   private institutionPlay: InstitutionPlayHandoff | null;
+  private handoffInFlight: Promise<InstitutionHandoffResult | null> | undefined;
   status: 'idle' | 'pending' | 'synced' | 'offline' = 'idle';
 
   constructor(
@@ -80,7 +88,12 @@ export class GameApiRecorder {
     this.playerId = this.institutionPlay?.playerId ?? (savedPlayer && uuidPattern.test(savedPlayer) ? savedPlayer : crypto.randomUUID());
     try { storage?.setItem(playerKey, this.playerId); } catch { /* 게임은 계속 진행해야 한다. */ }
     // 이전 페이지 방문은 끝났으므로, 대기 중인 결과는 보존하고 종료 이벤트를 한 번만 추가한다.
-    for (const job of this.queue) if (!job.closed) this.end(job);
+    for (const job of this.queue) {
+      job.plannedItem ??= Boolean(job.planLink);
+      if (!job.closed && !(this.institutionPlay?.pendingHandoff
+        && job.request.institution_play_token === this.institutionPlay.token
+        && job.request.player_id === this.institutionPlay.playerId)) this.end(job);
+    }
   }
 
   private persist() {
@@ -94,7 +107,41 @@ export class GameApiRecorder {
       job.events.push({ client_event_id: crypto.randomUUID(), sequence: job.nextSequence++,
         event_type: this.runtime.sessionEndedEventType as RecordedEvent['event_type'], occurred_at: new Date().toISOString(), details: {} });
     }
-    if (job.request.institution_play_token) { clearInstitutionPlay(); this.institutionPlay = null; }
+    if (job.request.institution_play_token && !job.plannedItem) {
+      clearInstitutionPlay(); this.institutionPlay = null;
+    }
+  }
+
+  /** Finalize an officially completed planned RPS item before ending its single-session lease. */
+  public handoffCompletedPlanIfReady(): Promise<InstitutionHandoffResult | null> {
+    if (this.handoffInFlight) return this.handoffInFlight;
+    this.handoffInFlight = this.performCompletedPlanHandoff().finally(() => { this.handoffInFlight = undefined; });
+    return this.handoffInFlight;
+  }
+
+  private async performCompletedPlanHandoff(): Promise<InstitutionHandoffResult | null> {
+    const handoff = readInstitutionPlay();
+    const link = institutionPlanLink(handoff);
+    if (!handoff || !link || handoff.activitySlug !== this.runtime.activitySlug) return null;
+    await this.flush(true);
+    if (this.status === 'offline' || this.queue.some(job => job.events.length)) return null;
+    const job = [...this.queue].reverse().find(candidate => candidate.serverId
+      && candidate.request.institution_play_token === handoff.token
+      && candidate.request.player_id === handoff.playerId);
+    if (!job?.serverId) return null;
+    const fetcher: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return this.transport(url, init ?? {});
+    };
+    const plan = await readParticipantDailyPlan(handoff, fetcher);
+    const item = plan.items.find(candidate => candidate.id === handoff.planItemId);
+    if (item?.status !== 'completed' || item.roundProgress?.remaining !== 0) return null;
+    const result = await requestNextPlanActivity(handoff, job.serverId, job.request.session_token, fetcher);
+    this.queue = this.queue.filter(candidate => candidate !== job);
+    if (this.current === job) this.current = undefined;
+    this.persist();
+    this.institutionPlay = readInstitutionPlay();
+    return result;
   }
 
   observe(state: Pick<GameState, 'phase' | 'mode' | 'inputSequence' | 'result' | 'roundId' | 'successCount' | 'partyCount'>) {
@@ -116,7 +163,8 @@ export class GameApiRecorder {
         client_session_id: crypto.randomUUID(), player_id: this.playerId,
         session_token: (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', ''), mode: state.mode,
         ...(this.institutionPlay ? { institution_play_token: this.institutionPlay.token } : {}) },
-        nextSequence: 1, closed: false, events: [] };
+        ...(institutionPlanLink(this.institutionPlay) ? { planLink: institutionPlanLink(this.institutionPlay) } : {}),
+        plannedItem: Boolean(institutionPlanLink(this.institutionPlay)), nextSequence: 1, closed: false, events: [] };
       this.queue.push(this.current);
     }
     if (state.phase === 'RESULT' && state.result) {
@@ -141,13 +189,13 @@ export class GameApiRecorder {
     }
   }
 
-  private async post(path: string, body: unknown, token?: string) {
+  private async post(path: string, body: unknown, token?: string, institutionToken?: string) {
     const response = await this.transport(this.baseUrl + path, {
-      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(institutionToken ? { 'X-Institution-Play-Token': institutionToken } : {}) },
       body: JSON.stringify(body), signal: AbortSignal.timeout(4000),
     });
     if (!response.ok) throw new Error('Recording request was not accepted');
-    return response.json() as Promise<{ id: string; client_event_id?: string; reward_delta?: { awarded_badges?: string[]; unlocked_themes?: string[] } }>;
+    return response.json() as Promise<AwardReceipt & { id: string; client_event_id?: string }>;
   }
 
   flush(force = false): Promise<void> {
@@ -176,26 +224,38 @@ export class GameApiRecorder {
         const session = await this.post('/api/sessions', job.request);
         if (!uuidPattern.test(session.id)) throw new Error('Invalid session response');
         job.serverId = session.id;
-        try { this.storage?.setItem('pikipick.learning.api.last-session.v1', JSON.stringify({ serverId: job.serverId, token: job.request.session_token })); } catch { /* The current game remains playable. */ }
+        try {
+          rememberRewardSession({ serverId: job.serverId, token: job.request.session_token, playerId: job.request.player_id },
+            Boolean(job.request.institution_play_token), this.storage);
+        } catch { /* The current game remains playable. */ }
+        this.persist();
+      }
+      if (job.planLink) {
+        await this.post(`/api/v1/daily/children/${job.planLink.playerId}/plans/${job.planLink.planId}/items/${job.planLink.itemId}/start`,
+          { session_id: job.serverId }, undefined, job.planLink.token);
+        job.planLink = undefined;
         this.persist();
       }
       while (job.events.length) {
         const event = job.events[0];
         const stored = await this.post(`/api/sessions/${job.serverId}/events`, event, job.request.session_token);
         if (!uuidPattern.test(stored.id) || stored.client_event_id !== event.client_event_id) throw new Error('Invalid event acknowledgment');
-        const awarded = stored.reward_delta?.awarded_badges ?? [];
+        const receivedAt = (stored as typeof stored & { received_at?: string }).received_at;
+        if (!job.request.institution_play_token && event.event_type === this.runtime.resultEventType && receivedAt) {
+          recordConfirmedGuestParticipation(job.request.player_id, this.runtime.activitySlug, receivedAt);
+        }
+        const awarded = receiptBadges(stored);
         const unlocked = stored.reward_delta?.unlocked_themes ?? [];
-        if ((awarded.length || unlocked.length) && typeof window !== 'undefined') {
+        if (awarded.length && typeof window !== 'undefined') publishAwardedBadges(awarded, job.request.player_id);
+        if ((awarded.length || unlocked.length) && typeof window !== 'undefined' && job.request.player_id === activeRewardPlayerId()) {
           try {
             const response = await this.transport(`${this.baseUrl}/api/sessions/${job.serverId}/rewards`, {
               method: 'GET', credentials: 'include', headers: { Authorization: `Bearer ${job.request.session_token}` }, signal: AbortSignal.timeout(4000),
             });
             if (response.ok) {
               const snapshot = await response.json();
-              window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
-              if (awarded.length) {
-                publishAwardedBadges(awarded);
-                window.dispatchEvent(new CustomEvent('pikipick:badge-earned', { detail: { slugs: awarded, snapshot } }));
+              if (job.request.player_id === activeRewardPlayerId()) {
+                window.dispatchEvent(new CustomEvent('pikipick:rewards-updated', { detail: snapshot }));
               }
             }
           } catch { /* Award was saved; the snapshot can be retrieved later. */ }

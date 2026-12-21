@@ -1,0 +1,12 @@
+.first-reward-tutorial__replay { position: absolute; z-index: 15; right: 12px; bottom: 12px; min-height: 48px; padding: 8px 14px; border: 2px solid #70472f; border-radius: 16px; background: #fff6d8; color: #563c30; font: inherit; font-weight: 850; cursor: pointer; }
+.first-reward-tutorial { position: fixed; z-index: 300; inset: 0; display: grid; place-items: center; padding: 16px; background: #37261c88; }
+.first-reward-tutorial__panel { box-sizing: border-box; width: min(94vw, 520px); min-height: 430px; display: grid; justify-items: center; align-content: center; gap: 8px; padding: 24px; border: 4px solid #70472f; border-radius: 30px; background: #fff8e7; color: #563c30; text-align: center; box-shadow: 0 12px 0 #3c281a40; }
+.first-reward-tutorial__panel .piki-character { --piki-size: clamp(120px, 28vw, 190px) !important; }
+.first-reward-tutorial__progress { margin: 0; color: #8b674f; font-size: .9rem; font-weight: 850; }
+.first-reward-tutorial__panel h2 { margin: 2px 0; font-size: clamp(1.5rem, 5vw, 2rem); }
+.first-reward-tutorial__panel > p:not(.first-reward-tutorial__progress) { margin: 0; font-size: clamp(1.1rem, 3.8vw, 1.35rem); font-weight: 750; }
+.first-reward-tutorial__actions { display: flex; width: 100%; justify-content: center; gap: 12px; margin-top: 16px; }
+.first-reward-tutorial__actions button { min-width: 132px; min-height: 64px; padding: 10px 16px; border: 2px solid #70472f; border-radius: 18px; background: #fff; color: #563c30; font: inherit; font-weight: 900; cursor: pointer; }
+.first-reward-tutorial__actions button.primary { background: #cfe8ce; }
+@media (max-width: 480px) { .first-reward-tutorial__panel { min-height: 390px; padding: 16px; } .first-reward-tutorial__actions { gap: 8px; } .first-reward-tutorial__actions button { min-width: 0; flex: 1; } }
+@media (prefers-reduced-motion: reduce) { .first-reward-tutorial__panel, .first-reward-tutorial__actions button { scroll-behavior: auto; } }

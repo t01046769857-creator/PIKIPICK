@@ -3,14 +3,15 @@ const { spawn } = require('node:child_process');
 const net = require('node:net');
 const path = require('node:path');
 
-const front = process.env.PIKIPICK_E2E_PRODUCTION === '1' ? 'http://localhost:5182' : 'http://127.0.0.1:5181';
-const fixture = 'http://127.0.0.1:8012';
+const front = process.env.PIKIPICK_E2E_BASE_URL ?? (process.env.PIKIPICK_E2E_PRODUCTION === '1' ? 'http://localhost:5182' : 'http://127.0.0.1:5181');
+const fixture = process.env.PIKIPICK_E2E_API_URL ?? 'http://127.0.0.1:8012';
 const prefix = '/__isolated_api';
 let child;
 const externalFixture = process.env.PIKIPICK_E2E_EXTERNAL_FIXTURE === '1';
 
 function portInUse() {
-  return new Promise(resolve => { const s = net.connect(8012, '127.0.0.1'); s.on('connect', () => { s.destroy(); resolve(true); }); s.on('error', () => resolve(false)); });
+  const fixturePort = Number(new URL(fixture).port);
+  return new Promise(resolve => { const s = net.connect(fixturePort, '127.0.0.1'); s.on('connect', () => { s.destroy(); resolve(true); }); s.on('error', () => resolve(false)); });
 }
 test.beforeEach(async ({ context }) => {
   if (process.env.PIKIPICK_E2E_PRODUCTION === '1') {
@@ -18,7 +19,7 @@ test.beforeEach(async ({ context }) => {
   }
   if (!externalFixture) {
     if (await portInUse()) throw new Error('8012 already in use; refusing to touch an existing service');
-    const apiArgs = ['-m', 'backend.isolated_test_server', '--port', '8012', '--reward-scenario'];
+    const apiArgs = ['-m', 'backend.isolated_test_server', '--port', new URL(fixture).port, '--reward-scenario'];
     apiArgs.push('--teacher-scenario');
     if (process.env.PIKIPICK_E2E_PRODUCTION === '1') apiArgs.push('--production-profile');
     child = spawn('python', apiArgs,
@@ -131,8 +132,14 @@ async function seedAllThemesThroughLearningEvents(page) {
 test('가위바위보: 선택, 결과, 이벤트 및 종료', async ({ page }) => {
   if (process.env.PIKIPICK_E2E_TABLET === '1') await page.setViewportSize({ width: 720, height: 900 });
   let created;
+  let sessionToken;
   page.on('response', async response => {
     if (response.url().endsWith('/api/sessions') && response.request().method() === 'POST' && response.status() === 201) created = await response.json();
+  });
+  page.on('request', request => {
+    if (/\/api\/sessions\/[^/]+\/events/.test(new URL(request.url()).pathname)) {
+      sessionToken = request.headers().authorization?.replace(/^Bearer\s+/i, '');
+    }
   });
   await page.goto('/play/games');
   const guestBefore = await page.evaluate(async () => (await fetch('/__isolated_api/api/guest/session', { credentials: 'include' })).json());
@@ -162,7 +169,15 @@ test('가위바위보: 선택, 결과, 이벤트 및 종료', async ({ page }) =
   await waitForEvent('rock-paper-scissors', 'session_ended');
   const after = await snapshot();
   expect(after.sessions.find(s => s.id === session.id).status).toBe('completed');
-  expect(new Set(after.badges).size).toBe(after.badges.length);
+  const ownBadgeKeys = await page.evaluate(async ({ sessionId, token }) => {
+    const response = await fetch(`/__isolated_api/api/sessions/${sessionId}/rewards`, {
+      credentials: 'include', headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error(`rewards:${response.status}`);
+    const rewards = await response.json();
+    return rewards.badges.map(badge => badge.slug);
+  }, { sessionId: session.id, token: sessionToken });
+  expect(new Set(ownBadgeKeys).size).toBe(ownBadgeKeys.length);
   await page.reload();
   const guestAfter = await page.evaluate(async () => (await fetch('/__isolated_api/api/guest/session', { credentials: 'include' })).json());
   expect(guestAfter.player_id).toBe(guestBefore.player_id);
@@ -268,11 +283,16 @@ test('server rewards restore the badge book and secret land without replaying un
   await page.goto('/play/world', { waitUntil: 'domcontentloaded' });
   const canvas = page.locator('.secret-land-phaser__canvas canvas');
   await expect(canvas).toBeVisible({ timeout: 20000 });
+  await expect.poll(() => canvas.getAttribute('data-walk-state'), { timeout: 20000, intervals: [200] }).toContain('inputReady');
+  await page.evaluate(() => {
+    window.__secretLandLockedAttempt = false;
+    window.addEventListener('pikipick:secret-land-locked-attempt', () => { window.__secretLandLockedAttempt = true; }, { once: true });
+  });
   // At the desktop fit the painted route is around the canvas midpoint;
   // clicking the lower UI overlay does not give Phaser pointer focus.
   await canvas.click({ position: { x: 450, y: 250 } });
   await page.keyboard.down('d');
-  await page.waitForTimeout(22000);
+  await expect.poll(() => page.evaluate(() => window.__secretLandLockedAttempt), { timeout: 120000, intervals: [500] }).toBe(true);
   await page.keyboard.up('d');
   await expect(page.locator('.lxp-secret__lock-notice')).toBeVisible({ timeout: 5000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

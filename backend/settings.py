@@ -29,6 +29,11 @@ def _same_instance(host, user, other_host, other_user):
     return host == other_host
 
 
+def _configured_runtime_user(values):
+    """Read the explicitly named runtime identity, with legacy DB_USER fallback for identity checks."""
+    return str(values.get('DB_RUNTIME_USER') or values.get('DB_USER') or '').strip()
+
+
 @dataclass(frozen=True)
 class Settings:
     profile: str = 'legacy'
@@ -36,9 +41,11 @@ class Settings:
     db_port: int = 4000
     db_user: str = ""
     db_password: str = field(default="", repr=False)
+    database_role: str = "runtime"
     guest_auth_secret: str = field(default="", repr=False)
     db_name: str = "pikipick"
     db_ssl_ca: str = ""
+    data_origin: str = "actual"
     allow_insecure_local: bool = False
     connect_timeout: int = 5
     data4library_api_key: str = field(default="", repr=False)
@@ -55,7 +62,9 @@ class Settings:
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
     @classmethod
-    def from_env(cls):
+    def from_env(cls, *, database_role: str = "runtime"):
+        if database_role not in {"runtime", "audit", "migration"}:
+            raise ConfigurationError("Database credential role is invalid")
         profile = os.getenv('PIKIPICK_ENV', '').strip().lower()
         if profile and profile not in {'local', 'development', 'production', 'test'}:
             raise ConfigurationError('PIKIPICK_ENV must be local, development, production, or test')
@@ -81,6 +90,21 @@ class Settings:
         def get(key, default=''):
             value = values.get(key)
             return default if value is None else str(value)
+        role_prefix = {"runtime": "DB_RUNTIME", "audit": "DB_AUDIT",
+                       "migration": "DB_MIGRATION"}[database_role]
+        target_profile = os.getenv('DB_TARGET_ENV', '').strip().lower()
+        legacy_local_runtime = not profile and target_profile not in {"development", "production", "test"}
+        if database_role == "runtime" and (profile == "local" or legacy_local_runtime):
+            # Preserve local/legacy runtime configuration only. Remote profiles
+            # must explicitly provide DB_RUNTIME_*; they never inherit a
+            # migration or administrative credential.
+            db_user = get("DB_RUNTIME_USER").strip() or get("DB_USER").strip()
+            db_password = get("DB_RUNTIME_PASSWORD") or get("DB_PASSWORD")
+        else:
+            db_user = get(f"{role_prefix}_USER").strip()
+            db_password = get(f"{role_prefix}_PASSWORD")
+            if not db_user or not db_password:
+                raise ConfigurationError(f"Required {role_prefix}_USER and {role_prefix}_PASSWORD are missing")
         try:
             port = int(get('DB_PORT', '4000'))
             timeout = int(get('DB_CONNECT_TIMEOUT', '5'))
@@ -88,12 +112,16 @@ class Settings:
             raise ConfigurationError("DB_PORT and DB_CONNECT_TIMEOUT must be integers") from None
         if not 1 <= port <= 65535 or not 1 <= timeout <= 30:
             raise ConfigurationError("DB_PORT or DB_CONNECT_TIMEOUT is out of range")
+        data_origin = get('PIKIPICK_DATA_ORIGIN', 'actual').strip().lower()
+        if data_origin not in {'actual', 'synthetic'}:
+            raise ConfigurationError('PIKIPICK_DATA_ORIGIN must be actual or synthetic')
         result = cls(
             profile=profile or 'legacy',
             db_host=get('DB_HOST').strip(), db_port=port,
-            db_user=get('DB_USER').strip(), db_password=get('DB_PASSWORD'),
+            db_user=db_user, db_password=db_password, database_role=database_role,
             guest_auth_secret=get('GUEST_AUTH_SECRET').strip(),
-            db_name=get('DB_NAME', 'pikipick').strip(), db_ssl_ca=get('DB_SSL_CA').strip(), connect_timeout=timeout,
+            db_name=get('DB_NAME', 'pikipick').strip(), db_ssl_ca=get('DB_SSL_CA').strip(),
+            data_origin=data_origin, connect_timeout=timeout,
             allow_insecure_local=get('DB_ALLOW_INSECURE_LOCAL').strip() == '1',
             data4library_api_key=get('DATA4LIBRARY_API_KEY').strip(),
             llm_provider=get('LLM_PROVIDER').strip(), llm_model=get('LLM_MODEL').strip(),
@@ -112,13 +140,16 @@ class Settings:
             prod_path = BACKEND_DIR / '.env.production'
             prod = dotenv_values(prod_path, interpolate=False) if prod_path.is_file() else {}
             prod_hosts = {str(prod.get(k) or '').strip().rstrip('.').lower() for k in ('DB_EXPECTED_HOST', 'DB_HOST')} - {''}
-            if any(_same_instance(result.db_host.strip().rstrip('.').lower(), result.db_user, h, prod.get('DB_USER')) for h in prod_hosts):
+            if any(_same_instance(result.db_host.strip().rstrip('.').lower(), result.db_user, h,
+                                   _configured_runtime_user(prod)) for h in prod_hosts):
                 raise ConfigurationError('Production target requires an explicit production profile')
         if profile:
             if profile in {'production', 'test'}:
-                required = ('DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'DB_SSL_CA')
+                required = ('DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_SSL_CA')
                 if any(not get(key).strip() or get(key).strip().upper().startswith(('YOUR_', 'REPLACE_')) for key in required):
                     raise ConfigurationError('Production database configuration is incomplete')
+                if not result.db_user or not result.db_password:
+                    raise ConfigurationError('Selected database role credentials are incomplete')
                 if len(result.guest_auth_secret) < 32:
                     raise ConfigurationError('Production guest authentication secret is incomplete')
                 if get('DB_TARGET_ENV').strip() != profile:
@@ -142,7 +173,7 @@ class Settings:
                     config_path = BACKEND_DIR / config_name
                     config = dotenv_values(config_path, interpolate=False) if config_path.is_file() else {}
                     other_host = str(config.get('DB_HOST') or '').strip().rstrip('.').lower()
-                    other_prefix = _tidb_prefix(config.get('DB_USER'))
+                    other_prefix = _tidb_prefix(_configured_runtime_user(config))
                     if not other_host or not other_prefix or not other_host.endswith('.tidbcloud.com'):
                         raise ConfigurationError('Cannot identify development and production instances')
                     if config_name == '.env.production' and other_prefix != str(config.get('DB_EXPECTED_INSTANCE_PREFIX') or '').strip():
@@ -168,13 +199,13 @@ class Settings:
                 dev_path = BACKEND_DIR / '.env'
                 dev = dotenv_values(dev_path, interpolate=False) if dev_path.is_file() else {}
                 dev_host = str(dev.get('DB_HOST') or '').strip().rstrip('.').lower()
-                if _same_instance(host, result.db_user, dev_host, dev.get('DB_USER')):
+                if _same_instance(host, result.db_user, dev_host, _configured_runtime_user(dev)):
                     raise ConfigurationError('Production target matches the development instance')
             elif profile == 'development':
                 prod_path = BACKEND_DIR / '.env.production'
                 prod = dotenv_values(prod_path, interpolate=False) if prod_path.is_file() else {}
                 prod_hosts = {str(prod.get(k) or '').strip().rstrip('.').lower() for k in ('DB_EXPECTED_HOST', 'DB_HOST')} - {''}
-                if any(_same_instance(host, result.db_user, h, prod.get('DB_USER')) for h in prod_hosts):
+                if any(_same_instance(host, result.db_user, h, _configured_runtime_user(prod)) for h in prod_hosts):
                     raise ConfigurationError('Development target matches the production instance')
         return result
 

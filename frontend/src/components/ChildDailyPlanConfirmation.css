@@ -1,0 +1,69 @@
+.child-plan-confirm {
+  box-sizing: border-box;
+  display: flex;
+  min-height: calc(100vh - 8rem);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: clamp(1rem, 4vw, 3rem);
+  color: #503727;
+  text-align: center;
+}
+
+.child-plan-confirm__character { height: 150px; }
+.child-plan-confirm__kicker { margin: 0; color: #8a5b36; font-size: clamp(1.1rem, 2vw, 1.4rem); font-weight: 800; }
+.child-plan-confirm h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.7rem); }
+.child-plan-confirm__list {
+  display: grid;
+  width: min(100%, 760px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.child-plan-confirm__list li {
+  position: relative;
+  display: flex;
+  min-height: 120px;
+  align-items: center;
+  justify-content: center;
+  gap: .8rem;
+  padding: 1rem;
+  border: 3px solid #e8d5b8;
+  border-radius: 28px;
+  background: #fffaf0;
+  box-shadow: 0 5px 0 #e9d8bf;
+  font-size: clamp(1.15rem, 2.6vw, 1.65rem);
+}
+.child-plan-confirm__list li.is-current { border-color: #72b7a1; background: #f0fbf4; }
+.child-plan-confirm__list img { width: 84px; height: 84px; object-fit: contain; }
+.child-plan-confirm__number { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border-radius: 50%; background: #ffdf8d; font-weight: 900; }
+.child-plan-confirm__done, .child-plan-confirm__now { position: absolute; right: .65rem; bottom: .45rem; color: #426e5a; font-size: .9rem; font-weight: 800; }
+.child-plan-confirm__now { top: .45rem; bottom: auto; }
+.child-plan-confirm__start, .child-plan-confirm__back {
+  display: inline-flex;
+  min-width: 240px;
+  min-height: 64px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: #f5b954;
+  color: #503727;
+  font: inherit;
+  font-size: 1.35rem;
+  font-weight: 900;
+  text-decoration: none;
+  cursor: pointer;
+}
+.child-plan-confirm__start:disabled { opacity: .55; cursor: not-allowed; }
+.child-plan-confirm [role="alert"] { max-width: 32rem; color: #9d3d2d; font-size: 1.1rem; }
+
+@media (max-width: 560px) {
+  .child-plan-confirm { min-height: calc(100vh - 5rem); }
+  .child-plan-confirm__list { grid-template-columns: 1fr; gap: .65rem; }
+  .child-plan-confirm__list li { min-height: 92px; }
+  .child-plan-confirm__list img { width: 64px; height: 64px; }
+}

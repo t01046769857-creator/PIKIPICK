@@ -30,6 +30,41 @@ beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('optional API recording', () => {
+  it('sends one keepalive on guest departure and replays the same end event on reload', async () => {
+    const local = storage();
+    const transport = successTransport();
+    const recorder = new GameApiRecorder('http://localhost:8000', local, transport);
+    recorder.observe(playing());
+    recorder.observe(result());
+    await recorder.flush();
+    recorder.closeGuestOnPageHide();
+    recorder.closeGuestOnPageHide();
+    const posts = () => transport.mock.calls.filter(([url]) => url.endsWith('/events'));
+    expect(posts()).toHaveLength(2);
+    const end = posts()[1][1];
+    expect(end.keepalive).toBe(true);
+    expect(JSON.parse(String(end.body))).toMatchObject({ sequence: 2, event_type: 'session_ended' });
+    const restored = new GameApiRecorder('http://localhost:8000', local, transport);
+    await restored.flush(true);
+    expect(posts()).toHaveLength(3);
+    expect(posts()[2][1].body).toBe(end.body);
+    expect(JSON.parse(local.getItem(outboxKey)!)).toEqual([]);
+  });
+
+  it('does not send an end ahead of a guest result awaiting acknowledgement', async () => {
+    const local = storage();
+    const transport = successTransport();
+    const recorder = new GameApiRecorder('http://localhost:8000', local, transport);
+    recorder.observe(playing());
+    await recorder.flush();
+    recorder.observe(result());
+    recorder.closeGuestOnPageHide();
+    expect(transport.mock.calls.some(([, init]) => init.keepalive)).toBe(false);
+    await recorder.flush();
+    expect(transport.mock.calls.filter(([url]) => url.endsWith('/events'))
+      .map(([, init]) => JSON.parse(String(init.body)).event_type)).toEqual(['round_result', 'session_ended']);
+  });
+
   it('links an assigned activity session to its formal daily plan before uploading events', async () => {
     const values = new Map<string, string>();
     vi.stubGlobal('sessionStorage', {
@@ -85,6 +120,10 @@ describe('optional API recording', () => {
     const transport = successTransport();
     const recorder = new GameApiRecorder('http://localhost:8000', storage(), transport);
     recorder.observe(playing());
+    await recorder.flush();
+    recorder.closeGuestOnPageHide();
+    expect(transport.mock.calls.some(([, init]) => init.keepalive)).toBe(false);
+    expect(readInstitutionPlay()).toMatchObject(capability);
     recorder.observe({ ...initialState, phase: 'MODE_SELECT', inputSequence: 1 });
     await recorder.flush(true);
     expect(transport.mock.calls.some(([url, init]) => url.endsWith('/events')

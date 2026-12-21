@@ -102,6 +102,7 @@ export class GameApiRecorder {
   }
 
   private end(job: PendingSession) {
+    if (job.closed) return;
     job.closed = true;
     if (this.queue.reduce((sum, item) => sum + item.events.length, 0) < maxEvents) {
       job.events.push({ client_event_id: crypto.randomUUID(), sequence: job.nextSequence++,
@@ -110,6 +111,21 @@ export class GameApiRecorder {
     if (job.request.institution_play_token && !job.plannedItem) {
       clearInstitutionPlay(); this.institutionPlay = null;
     }
+  }
+
+  /** A full page departure doesn't dispatch a React screen transition.
+   * Keep the exact event in the outbox for acknowledgement on the next visit. */
+  closeGuestOnPageHide() {
+    const job = this.current;
+    if (!job || job.request.institution_play_token || job.plannedItem || job.closed) return;
+    this.end(job);
+    this.current = undefined;
+    this.persist();
+    const event = job.events[0];
+    // Never overtake a pending result or try to start a new session during unload.
+    if (!job.serverId || event?.event_type !== this.runtime.sessionEndedEventType) return;
+    void this.post(`/api/sessions/${job.serverId}/events`, event, job.request.session_token, undefined, true)
+      .catch(() => { /* sendPending replays the persisted client_event_id. */ });
   }
 
   /** Finalize an officially completed planned RPS item before ending its single-session lease. */
@@ -191,10 +207,10 @@ export class GameApiRecorder {
     }
   }
 
-  private async post(path: string, body: unknown, token?: string, institutionToken?: string) {
+  private async post(path: string, body: unknown, token?: string, institutionToken?: string, keepalive = false) {
     const response = await this.transport(this.baseUrl + path, {
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(institutionToken ? { 'X-Institution-Play-Token': institutionToken } : {}) },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(4000),
+      body: JSON.stringify(body), signal: AbortSignal.timeout(4000), keepalive,
     });
     if (!response.ok) throw new Error('Recording request was not accepted');
     return response.json() as Promise<AwardReceipt & { id: string; client_event_id?: string }>;

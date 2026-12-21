@@ -52,10 +52,13 @@ function transferBadgeToBook(badge: HTMLElement, imageUrl: string): Promise<bool
       badge.style.top = `${y - origin.top - origin.height / 2}px`;
       badge.style.transform = `scale(${inverse + progress.value * finalScale}) rotate(${progress.value * 360}deg)`;
     }, onComplete: () => {
-      badge.style.visibility = 'hidden';
-      badge.removeAttribute('style');
-      if (slotImage) slotImage.style.opacity = previousOpacity ?? '';
-      resolve(true);
+      // GSAP's last update and onComplete run before the same paint. Show the
+      // actual landing frame before swapping the flying badge for its slot.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        badge.removeAttribute('style');
+        if (slotImage) slotImage.style.opacity = previousOpacity ?? '';
+        resolve(true);
+      }));
     } });
   });
 }

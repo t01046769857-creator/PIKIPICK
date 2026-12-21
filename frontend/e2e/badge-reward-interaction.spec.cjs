@@ -1,5 +1,17 @@
 const { test, expect } = require('@playwright/test');
 
+async function finishGuide(page, kind) {
+  const treasure = kind === 'treasure';
+  const dialog = page.locator(treasure ? '[aria-labelledby="first-reward-title"]' : '[aria-labelledby="first-theme-title"]');
+  const count = treasure ? 3 : 2;
+  await expect(dialog).toContainText(treasure ? '놀이를 하다 보면' : '배지를 모으면');
+  for (let step = 1; step <= count; step++) {
+    await expect(dialog.locator('.first-reward-tutorial__progress')).toHaveText(step + ' / ' + count);
+    await dialog.getByRole('button', { name: step === count ? '탐험하기' : '다음', exact: true }).click();
+  }
+  await expect(dialog).toBeHidden();
+}
+
 test('server-confirmed badge notice is large, non-blocking, and keeps a direct secret-land entry', async ({ page }) => {
   await page.addInitScript(() => {
     window.__rewardAudioStarted = [];
@@ -59,15 +71,11 @@ test('mock award plays the chest-to-book movement and leaves the earned badge in
   }, slugs);
 
   const popup = page.locator('.treasure-attraction .chest-attraction-lab__badge-popup');
-  await expect(popup.locator('img')).toHaveAttribute('src', /badge-01/, { timeout: 10000 });
-  const movementStarted = expect(popup).toHaveCSS('position', 'fixed', { timeout: 15000 });
   const tutorial = page.getByRole('dialog');
   await expect(tutorial).toContainText('놀이를 하다 보면');
-  for (let index = 0; index < 4; index += 1) {
-    await page.getByRole('button', { name: index === 3 ? '탐험하기' : '다음' }).click();
-  }
-
-  await movementStarted;
+  await finishGuide(page, 'treasure');
+  await expect(popup.locator('img')).toHaveAttribute('src', /badge-01/, { timeout: 10000 });
+  await expect(popup).toHaveCSS('position', 'fixed', { timeout: 15000 });
   const positions = new Set();
   for (let index = 0; index < 5; index += 1) {
     positions.add(await popup.evaluate(element => `${element.style.left}|${element.style.top}`));
@@ -110,9 +118,7 @@ test('review-only controls launch two sequential badge animations without backen
   const popup = page.locator('.treasure-attraction .chest-attraction-lab__badge-popup');
   const tutorial = page.getByRole('dialog');
   await expect(tutorial).toContainText('놀이를 하다 보면');
-  for (let index = 0; index < 4; index += 1) {
-    await page.getByRole('button', { name: index === 3 ? '탐험하기' : '다음' }).click();
-  }
+  await finishGuide(page, 'treasure');
 
   await expect(popup.locator('img')).toHaveAttribute('src', /badge-01/, { timeout: 10000 });
   await expect.poll(() => page.evaluate(() => window.__rewardSoundEvents.map(event => event.path)), { timeout: 12000 })
@@ -156,15 +162,14 @@ test('review scenario keeps the approved 4-badge theme threshold and shows the u
   await expect(page.locator('.lxp-secret__unlock-goal')).toContainText('새싹 언덕까지 배지 1개!');
   const tutorial = page.getByRole('dialog');
   await expect(tutorial).toBeVisible();
-  for (let index = 0; index < 4; index += 1) {
-    await page.getByRole('button', { name: index === 3 ? '탐험하기' : '다음' }).click();
-  }
+  await finishGuide(page, 'treasure');
 
   const canvas = page.locator('.lxp-secret__map canvas');
   const readWalkState = () => canvas.evaluate(element => JSON.parse(element.dataset.walkState || '{}'));
   await expect.poll(async () => Number.isFinite((await readWalkState()).distance)).toBe(true);
   const initialWalk = await readWalkState();
   await review.getByRole('button', { name: '새싹 언덕 해금 4/4' }).click();
+  await finishGuide(page, 'theme');
   await expect(page.locator('.lxp-secret__unlock-celebration')).toContainText('새싹 언덕', { timeout: 15000 });
   await expect(page.locator('.lxp-secret__unlock-goal')).toContainText('새싹 언덕으로 걸어가는 중!');
   await expect.poll(async () => {
@@ -216,6 +221,8 @@ test('multiple unlocked themes use the same real route walk and camera follow in
   const initialWalk = await readWalkState();
 
   await review.getByRole('button', { name: '마법 샘 해금 8/8' }).click();
+  await finishGuide(page, 'treasure');
+  await finishGuide(page, 'theme');
   await expect.poll(async () => {
     const state = await readWalkState();
     return state.moving === true && state.distance > initialWalk.distance;
@@ -270,9 +277,7 @@ test('tablet reward review keeps the chest and flying badge inside the viewport'
   });
   await review.getByRole('button', { name: '첫 배지 1개' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  for (let index = 0; index < 4; index += 1) {
-    await page.getByRole('button', { name: index === 3 ? '탐험하기' : '다음' }).click();
-  }
+  await finishGuide(page, 'treasure');
 
   const popup = page.locator('.treasure-attraction .chest-attraction-lab__badge-popup');
   await expect.poll(() => page.evaluate(() => window.__badgeMotionTrace?.started), { timeout: 15000 }).toBe(true);

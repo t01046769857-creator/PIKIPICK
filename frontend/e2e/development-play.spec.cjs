@@ -24,9 +24,9 @@ async function fits(page, control) {
 async function capture(page, info, tag) {
   await page.screenshot({ path: info.outputPath(tag + '-' + page.viewportSize().width + '.png') });
 }
-async function persisted(sessionResponse) {
+async function persisted(sessionResponse, initialSession) {
   expect(sessionResponse.status()).toBe(201);
-  const session = await sessionResponse.json();
+  const session = initialSession ?? await sessionResponse.json();
   expect(session.details.data_origin).toBe('synthetic');
   const token = sessionResponse.request().postDataJSON().session_token;
   const verify = await sessionResponse.frame().page().request.get(api + '/api/sessions/' + session.id,
@@ -162,6 +162,225 @@ async function trial(page, game) {
   await practice.getByText('놀이 시작').click();
   await expect(practice).toHaveCount(0, { timeout: 12000 });
 }
+
+for (const answer of [false, true]) test('개발 자유 RPS ' + (answer ? '세 규칙의 종료와 서버 보상 복원' : '세 규칙 입력 전 이탈'), async ({ page }, info) => {
+  test.setTimeout(180000);
+  const sessions = [];
+  const slugs = [];
+  const unlocks = [];
+  const visits = [];
+  page.on('response', r => {
+    if (r.request().method() === 'POST' && r.url().endsWith('/discover')) visits.push(r);
+  });
+  await page.addInitScript(() => {
+    window.tour = [];
+    window.flights = [];
+    const awards = () => {
+      const player = JSON.parse(localStorage.getItem('pikipick.learning.api.last-session.v1') || 'null')?.playerId;
+      return JSON.parse(localStorage.getItem('pikipick.reward-animation.v1.' + player) || '[]');
+    };
+    window.onLoadAwards = awards();
+    window.addEventListener('pagehide', () => {
+      sessionStorage.setItem('flight-exit', JSON.stringify({ awards:awards(), frames:window.flights }));
+    });
+    function track() {
+      const badge = document.querySelector('.treasure-attraction .chest-attraction-lab__badge-popup');
+      if (badge?.style.position === 'fixed') {
+        const src = badge.querySelector('img').getAttribute('src');
+        const slot = [...document.querySelectorAll('.lxp-secret__book-earned-badge')].find(i => i.getAttribute('src') === src);
+        const f = window.flights.at(-1);
+        if (f?.src !== src) window.flights.push({ src, frames:0, gap:10000 });
+        if (slot) {
+          const a = badge.getBoundingClientRect();
+          const b = slot.getBoundingClientRect();
+          const item = window.flights.at(-1);
+          item.frames++;
+          item.gap = Math.min(item.gap, Math.hypot(a.x + a.width/2 - b.x - b.width/2, a.y + a.height/2 - b.y - b.height/2));
+        }
+      }
+      requestAnimationFrame(track);
+    }
+    requestAnimationFrame(track);
+    for (const type of ['secret-land-theme-unlocked', 'secret-land-auto-walk-arrived']) {
+      window.addEventListener('pikipick:' + type, e => window.tour.push([type, e.detail.themeId]));
+    }
+  });
+  await page.goto('/play');
+  await touchHand(page);
+  await page.locator('[data-activity-id="RPS"]').click();
+  await trial(page, '가위바위보');
+  const record = () => fs.writeFileSync(info.outputPath('rps.json'), JSON.stringify({ sessions, slugs, unlocks }, null, 2));
+  for (const mode of ['WIN', 'LOSE', 'DRAW']) {
+    const started = page.waitForResponse(r => r.url() === api + '/api/sessions' && r.request().method() === 'POST');
+    await page.locator('.mode-card[data-mode="' + mode + '"]').click();
+    const response = await started;
+    const session = await response.json();
+    expect(session.details.data_origin).toBe('synthetic');
+    expect(session.mode).toBe(mode);
+    const row = { id:session.id, mode, answer };
+    sessions.push(row);
+    record();
+    await expect(page.locator('.game-current-rule')).toHaveText({WIN:'이기기',LOSE:'지기',DRAW:'비기기'}[mode]);
+    const opponent = page.locator('.piki-opponent-move[data-phase=revealed] img[alt^="피키가 낸"]');
+    const alt = await opponent.getAttribute('alt');
+    if (answer) {
+      const other = Object.keys(name).find(h => alt.endsWith(name[h]));
+      const hand = mode === 'WIN' ? Object.keys(beats).find(h => beats[h] === other) : mode === 'LOSE' ? beats[other] : other;
+      const result = savedEvent(page, 'round_result');
+      await page.getByRole('button', { name:name[hand], exact:true }).click();
+      await expect(page.locator('.piki-feedback.success')).toBeVisible();
+      const event = await (await result).json();
+      expect(event.success).toBe(true);
+      row.result = event.id;
+      slugs.push(...event.reward_delta.awarded_badges);
+      unlocks.push(...event.reward_delta.unlocked_themes);
+      record();
+      await capture(page, info, mode);
+    }
+    const end = savedEvent(page, 'session_ended');
+    await page.getByRole('button', { name:'이전 화면', exact:true }).click();
+    await expect(page.locator('.mode-grid')).toBeVisible();
+    const endResponse = await end;
+    expect(endResponse.status()).toBe(201);
+    const ended = await endResponse.json();
+    row.end = ended.id;
+    slugs.push(...ended.reward_delta.awarded_badges);
+    unlocks.push(...ended.reward_delta.unlocked_themes);
+    const saved = await persisted(response);
+    expect(saved.events.filter(e => e.event_type === 'round_result').map(e => e.id)).toEqual(answer ? [row.result] : []);
+    record();
+  }
+  if (!answer) return;
+  expect(new Set(slugs).size).toBe(slugs.length);
+  expect(slugs.length).toBeGreaterThanOrEqual(4);
+  expect(unlocks).toEqual(['sprout-hill']);
+  await expect(page.locator('.story-secret-entry b')).toBeVisible();
+  await page.locator('.story-secret-entry').click();
+  await expect(page).toHaveURL(local + '/play/world');
+  const guide = async (id, count) => {
+    const panel = page.locator('[aria-labelledby="' + id + '"]');
+    for (let n = 1; n <= count; n++) {
+      await expect(panel.locator('.first-reward-tutorial__progress')).toHaveText(n + ' / ' + count);
+      await panel.getByRole('button',{name:n === count ? '탐험하기' : '다음',exact:true}).click();
+    }
+  };
+  await guide('first-reward-title', 3);
+  const popup = page.locator('.treasure-attraction .chest-attraction-lab__badge-popup');
+  await expect(popup).toHaveCSS('position', 'fixed', {timeout:15000});
+  const reloaded = page.waitForEvent('domcontentloaded');
+  const interrupted = await popup.evaluate(el => {
+    const src = el.querySelector('img').getAttribute('src');
+    if (el.style.position !== 'fixed') throw new Error('Flight finished before reload');
+    location.reload();
+    return src;
+  });
+  await reloaded;
+  const restored = await page.evaluate(() => ({ before:JSON.parse(sessionStorage.getItem('flight-exit')), after:window.onLoadAwards }));
+  fs.writeFileSync(info.outputPath('restore.json'),JSON.stringify(restored,null,2));
+  expect(restored.after).toEqual(restored.before.awards);
+  expect(restored.after[0].state).toBe('playing');
+  await expect(page.locator('[aria-labelledby="first-theme-title"]')).toBeVisible({timeout:60000});
+  const flights = await page.evaluate(() => window.flights);
+  fs.writeFileSync(info.outputPath('flights.json'), JSON.stringify(flights,null,2));
+  const images = flights.map(f => f.src);
+  expect(images[0]).toBe(interrupted);
+  expect(images).toHaveLength(slugs.length);
+  expect(new Set(images).size).toBe(images.length);
+  for (const flight of flights) {
+    expect(flight.frames).toBeGreaterThan(2);
+    expect(flight.gap).toBeLessThan(15);
+  }
+  expect(visits).toHaveLength(0);
+  await expect(popup).toHaveCSS('visibility', 'hidden');
+  await capture(page, info, 'landed');
+  const canvas = page.locator('.lxp-secret__map canvas');
+  const walk = () => canvas.evaluate(el => JSON.parse(el.dataset.walkState || '{}'));
+  await expect.poll(async () => (await walk()).distance).toBe(0);
+  await guide('first-theme-title', 2);
+  await expect.poll(async () => (await walk()).moving,{timeout:12000}).toBe(true);
+  await expect.poll(() => visits.length,{timeout:30000}).toBe(1);
+  const arrival = await visits[0].json();
+  expect(arrival.themes.find(t => t.theme_slug === 'sprout-hill').discovered_at).toBeTruthy();
+  expect(arrival.badges.filter(b => b.earned_at).map(b => b.slug).sort()).toEqual([...slugs].sort());
+  const tour = await page.evaluate(() => window.tour);
+  expect(tour).toEqual([['secret-land-theme-unlocked','sprout'],['secret-land-auto-walk-arrived','sprout']]);
+  const state = await walk();
+  expect(state.distance).toBeGreaterThan(0);
+  await capture(page, info, 'arrival');
+  await page.reload();
+  await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-walk-state', /"distance":/);
+  expect(Number.isFinite((await walk()).distance)).toBe(true);
+  expect(await page.evaluate(() => window.onLoadAwards.every(a => a.state === 'complete'))).toBe(true);
+  await page.locator('.lxp-secret__badge-book').click();
+  const book = page.locator('.lxp-secret__collection--badge-page');
+  const found = [];
+  await expect(book.locator('.lxp-secret__badge-card.is-earned').first()).toBeVisible();
+  for (let n = 1; n <= 12; n++) {
+    await expect(book.locator('nav span')).toHaveText(n + ' / 12');
+    found.push(...await book.locator('.lxp-secret__badge-card.is-earned img').evaluateAll(imgs => imgs.map(img => img.getAttribute('src'))));
+    if (n < 12) await book.getByRole('button',{ name:/다음/ }).click();
+  }
+  expect(found.sort()).toEqual(images.sort());
+  expect(await page.evaluate(() => window.tour)).toEqual([]);
+  expect(visits).toHaveLength(1);
+  await capture(page, info, 'collection');
+  const reopened = await page.context().newPage();
+  await page.close();
+  const rewards = reopened.waitForResponse(r => r.url().endsWith('/rewards') && r.request().method() === 'GET');
+  await reopened.goto(local + '/play/world');
+  const snapshot = await (await rewards).json();
+  expect(snapshot.badges.filter(b => b.earned_at).map(b => b.slug).sort()).toEqual([...slugs].sort());
+  expect(snapshot.themes.find(t => t.theme_slug === 'sprout-hill').discovered_at).toBeTruthy();
+  const restoredMap = reopened.locator('.lxp-secret__map canvas');
+  await expect(restoredMap).toBeVisible();
+  await expect(restoredMap).toHaveAttribute('data-walk-state', /"distance":/);
+  await expect(reopened.locator('.lxp-secret__book-earned-badge')).toHaveCount(3);
+  await expect(reopened.locator('.first-reward-tutorial [role=dialog]')).toHaveCount(0);
+  await expect(reopened.locator('.treasure-attraction .chest-attraction-lab__badge-popup img')).not.toHaveAttribute('src', /badge-/);
+  await reopened.close();
+  fs.writeFileSync(info.outputPath('visit.json'), JSON.stringify({ tour, state, images, found }, null, 2));
+});
+
+test('개발 자유 RPS 문서 이탈 후 재접속 시 종료 중복 방지', async ({ page }, info) => {
+  await page.goto('/play');
+  await touchHand(page);
+  await page.locator('[data-activity-id="RPS"]').click();
+  await trial(page, '가위바위보');
+  const started = start(page);
+  await page.locator('[data-mode="WIN"]').click();
+  const response = await started;
+  const session = await response.json();
+  expect(session.details.data_origin).toBe('synthetic');
+  const alt = await page.locator('.piki-opponent-move[data-phase=revealed] img[alt^="피키가 낸"]').getAttribute('alt');
+  const result = savedEvent(page, 'round_result');
+  await page.getByRole('button', { name:name[Object.keys(beats).find(h => alt.endsWith(name[beats[h]]))], exact:true }).click();
+  expect((await result).status()).toBe(201);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pikipick.api.outbox.v1'))[0].events.length)).toBe(0);
+  await page.goto('about:blank');
+  const status = async () => {
+    const saved = await page.request.get(api + '/api/sessions/' + session.id, {
+      headers: { Authorization:'Bearer ' + response.request().postDataJSON().session_token },
+    });
+    return (await saved.json()).session.status;
+  };
+  await expect.poll(status).toBe('completed');
+  // The response body from the original document cannot be read again after navigation.
+  const before = await persisted(response, session);
+  const replay = savedEvent(page, 'session_ended');
+  await page.goto('/play');
+  const ack = await replay;
+  expect(ack.status()).toBe(200);
+  const end = await ack.json();
+  expect(end.id).toBe(before.events.find(e => e.event_type === 'session_ended').id);
+  expect(end.reward_delta.awarded_badges).toEqual([]);
+  await expect.poll(status).toBe('completed');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pikipick.api.outbox.v1')).length)).toBe(0);
+  const saved = await persisted(response, session);
+  expect(saved.events.map(e => e.id)).toEqual(before.events.map(e => e.id));
+  fs.writeFileSync(info.outputPath('exit.json'),JSON.stringify({ id:session.id, before:before.session.status,
+    after:saved.session.status, replay:ack.status(), events:saved.events.map(e => [e.id,e.event_type]) }));
+});
 
 test('개발 교사와 담당 아동의 배정 놀이 두 가지', async ({ page }, info) => {
   test.setTimeout(210000);

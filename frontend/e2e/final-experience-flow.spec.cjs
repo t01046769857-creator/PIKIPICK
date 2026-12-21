@@ -61,8 +61,20 @@ test('자유놀이 RPS의 손잡기·직접 연습·손 공개 잠금 흐름을 
     await page.screenshot({ path: testInfo.outputPath(`rps-revealed-${viewport.width}x${viewport.height}.png`) });
     const opponent = ({ 바위: 'ROCK', 가위: 'SCISSORS', 보: 'PAPER' })[opponentAlt.replace('피키가 낸 ', '')];
     const answer = ({ ROCK: '바위', SCISSORS: '가위', PAPER: '보' })[correctGesture('WIN', opponent)];
+    const eventSaved = kind => page.waitForResponse(r => r.request().method() === 'POST'
+      && r.url().endsWith('/events') && r.request().postDataJSON()?.event_type === kind);
+    const round = eventSaved('round_result');
     await page.getByRole('button', { name: answer, exact: true }).click();
     await expect(page.locator('.piki-feedback')).toBeVisible();
+    const result = await round;
+    expect((await result.json()).success).toBe(true);
+    const ended = eventSaved('session_ended');
+    await page.getByRole('button', { name: '이전 화면', exact: true }).click();
+    await expect(page.locator('.mode-grid')).toBeVisible();
+    const end = await ended;
+    expect(end.url()).toBe(result.url());
+    expect(end.status()).toBe(201);
+    expect((await end.json()).event_type).toBe('session_ended');
     await expect.poll(() => playSessionRequests.filter(method => method === 'POST').length).toBeGreaterThan(0);
     expect(playSessionResponses.every(status => status >= 200 && status < 300)).toBeTruthy();
     await context.close();

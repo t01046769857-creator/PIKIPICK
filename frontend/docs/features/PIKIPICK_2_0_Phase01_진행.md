@@ -981,3 +981,34 @@ FastAPI 계획 조회는 Pydantic 응답 모델로 OpenAPI를 제공하며 프�
 - **자동 검증:** 마지막 실행 backend 65건 통과, frontend 44개 파일 210건 통과. production frontend build 및 TypeScript 통과. Playwright 교사 계획 4쌍, 묵찌빠 실전·학습, 수 세기·숫자·패턴의 도움 표시·닫기와 같은 문제 재시도, 표현놀이 6종의 PC/태블릿 흐름 통과. 기존 Vite 대형 청크와 SecretLand 정적·동적 중복 import 경고는 남아 있다.
 - **화면·기록 증거:** frontend/.tmp/PIKIPICK-match-20261221-*에 PC·태블릿 캡처, 세션/계획 ID 요약 JSON 및 E2E 실행 상태를 보존했다. 이 경로와 credentials 파일은 Git에 추가하지 않는다.
 - **기능 경계:** 보상·배지·테마 및 비밀나라 규칙은 바꾸지 않았다. 묵찌빠 경기 결과는 기존 점수 기반 배지 조건으로 계산하지 않음을 확인했다. 보상 시나리오 전체는 재실행하지 않았다. AI 실제 아동 자동 조절, 실제 아동 사용성, 배포 DB 및 운영 배포는 검증하지 않았다.
+
+## 2026-12-22 발표 시연 경로 재검수
+
+- 자유 가위바위보는 WIN·LOSE·DRAW 세 규칙이며 별도 난이도나 정답 1회 자동 종료가 없다. 입력 전 이탈과 정답 뒤 뒤로가기 모두 세션은 completed, 종료 이벤트는 1건이다. 두 경우 round_result가 각각 0건과 1건이며 세션 종료 자체는 학습 성공이 아니다. 배정 활동은 공식 분량에 도달한 뒤 기존 handoff를 사용한다.
+- 기존 final-experience-flow는 POST 시작만 보고 브라우저를 종료했다. 과거 active 2건은 round_result만 남아 있어 개별 이탈 원인은 확정할 수 없다. useGameRecording.ts와 apiRecorder.ts에서 비캐시 문서 이탈 시 자유놀이 종료 이벤트를 먼저 보존하고 선행 이벤트가 승인된 세션에 keepalive로 보낸다. 다음 접속에서 같은 client_event_id로 재확인한다. 미전송 결과의 순서, 기관 권한 및 인계는 기존 경로를 유지한다. 강제 프로세스 종료와 저장소 삭제 시 즉시 전달을 보장하지 않는다.
+- apiRecorder.test.ts는 재전송 ID, 선행 결과 순서와 기관 제외를 확인한다. final-experience-flow.spec.cjs는 정답과 같은 세션의 종료 응답을 기다린다. development-play.spec.cjs는 별도 브라우저 컨텍스트에서 무입력 이탈과 실제 정답 보상을 분리한다. 개발 TiDB synthetic 검수의 종료 재전송은 HTTP 200이며 이벤트 ID와 두 배지가 중복되지 않았다.
+- 개발 5186/8016 실제 서버 보상은 세 정답 세션에서 첫 경험, WIN, LOSE, DRAW, 세 규칙, 세 번째 이용 등 6건을 확인했다. 첫 배지 이동 중 새로고침 전후 playing 1건과 pending 5건이 같았다. 도감 12페이지의 획득 이미지 6개와 서버 목록 일치, 새싹 언덕 자동 이동 및 방문 시각 저장을 확인했다. 기존 reward_service.py의 first_session과 session_count는 결과 없는 세션도 집계한다. 입력 전 이탈 검수에서도 경험과 재방문 배지가 지급됐다. 정책은 변경하지 않았다.
+- badge-reward-interaction.spec.cjs의 합성 UI 검수는 보상 안내 3단계와 최초 테마 안내 2단계를 분리했다. 기존 실패 5건 모두 통과. 4·8·11·21·34는 DB 설정 확인, 실제 서버 지급 이동은 4개 경계, 합성 UI 이동은 4·8개 경계에서 확인했다.
+- 두 원본 70종 ZIP의 CSV·PNG와 현 카탈로그의 SHA-256, 이름, slug가 일치한다. DB의 70개 UUID·제목·분류·조건은 현재 시드와 일치한다. 원본에는 승인된 획득 조건식과 DB ID가 없고 70개 모두 임시 시각 배정이다. 68~70번은 원본 비활성 후보에서 현재 활성으로 바뀌었다. 별도의 비활성 PAPER 후보는 70종 외부다.
+- PIKIPICK_PLAN_DATE=2026-12-30, PIKIPICK_PLAN_PAIR=art로 기존 합성 교사 배정 1건 통과. 두 세션 종료, 정식 결과 1건, 작품 완료 1건 및 교사 화면을 대조했다. Vitest 44개 파일 212건 및 프로덕션 빌드 통과. 산출물은 frontend/test-results/gate-1222-{teacher30,rewards1,real4,leave2}에 별도 보존한다. 실제 아동·운영 DB 검증이 아니다.
+- 최종 반복 검수에서 첫 배지의 마지막 관측 프레임이 슬롯과 51.46px 떨어졌다. TreasureAttraction.tsx의 transferBadgeToBook이 GSAP 최종 갱신과 같은 프레임에 스타일을 지우던 부분을 바꿔 실제 안착 프레임을 그린 후 슬롯으로 교체한다. 15px 미만 기준 유지. 수정 후 두 번 모두 6개 배지의 슬롯 중심 오차 0px, 보상 E2E 6/6, 영향 범위 단위 테스트 17건 및 빌드 통과.
+- gate-1222-final의 입력 전 이탈 3종, 문서 이탈 재전송, PC·태블릿 흐름 통과. 마지막 실서버 재검증 gate-1222-reconnect6의 WIN edd81a41, LOSE 7ebd7a61, DRAW 52da7e6f 세션과 이벤트 ID를 DB에서 대조했다. 도감 확인 후 이전 탭을 닫고 같은 브라우저의 새 탭에서 보상 6개·방문 상태가 유지되고 보물상자가 재생되지 않았다. 합성 UI 결과는 gate-1222-ui-final에 분리했다.
+
+### 안정화 마감 및 검수 자료
+
+개발 TiDB의 합성 사용자와 Chromium으로 핵심 시연 경로를 확인했다. 아래 경로는 검수 PC의 `frontend/test-results/` 기준이다. 원본 캡처와 측정 파일은 로컬에 유지하며 Git에는 포함하지 않는다.
+
+| 실행 폴더 | 결과와 근거 파일 |
+| --- | --- |
+| `gate-1222-final/` | 문서 이탈·재전송 `exit.json`, PC·태블릿 `rps-practice-*.png`, `rps-revealed-*.png`. 이 실행에서 실패한 배지 안착 검사는 아래 재실행 결과로 판정한다. |
+| `gate-1222-reconnect6/` | 서버 보상 최종 통과. 하위 폴더의 `rps.json`, `restore.json`, `flights.json`, `visit.json` 및 `landed-1440.png`, `arrival-1440.png`, `collection-1440.png` |
+| `gate-1222-ui-final/` | 합성 보상 화면 테스트 6건 통과. 실행 상태는 `.last-run.json`에 보존 |
+| `gate-1222-teacher30/` | 원본 대조 `source-match.json`, `catalog.json` 및 교사 배정 하위 폴더의 `plan.json`, `transitions.json`, `teacher-records-1440.png` |
+
+### 남은 교육 정책과 검증 한계
+
+- 입력 없이 끝난 세션도 첫 경험·재방문 배지로 인정할지 교육 정책 결정이 필요하다. 현 지급 규칙은 유지했다.
+- 배지 70종의 최종 획득 조건 승인 원본과 68~70번 활성화 근거를 확인해야 한다. 에셋과 시드의 일치만으로 교육적 승인을 추정하지 않는다.
+- 개발 서버에서 실제 획득으로 확인한 해금 경계는 4개다. 8개는 합성 화면에서 확인했고 11·21·34개는 이번 검수에서 실제 획득부터 이동까지 재검증하지 않았다.
+- 새 탭 복원은 같은 브라우저의 저장소를 유지한 조건이다. 프로세스 강제 종료와 저장소 삭제가 겹칠 때 종료 전송은 보장하지 않는다. 과거 활성 세션 2건은 원인을 확정할 수 없어 보존했다.
+- 태블릿은 브라우저 뷰포트로 검수했다. 실기기·실제 아동 사용성·교육 효과 및 운영 환경은 미검증이며 실제 아동의 AI 자동 난이도 조절은 승인 전까지 차단을 유지한다.

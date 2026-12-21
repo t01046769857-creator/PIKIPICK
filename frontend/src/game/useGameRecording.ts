@@ -44,8 +44,16 @@ export function useGameRecording(state: GameState, onPlannedActivityHandoff?: ()
   }, [state]);
   useEffect(() => {
     const retry = () => { void recorder.current?.flush(true); };
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) recorder.current?.closeGuestOnPageHide();
+    };
     const timer = window.setInterval(() => { void recorder.current?.flush(); }, 15000);
     window.addEventListener('online', retry);
-    return () => { window.clearInterval(timer); window.removeEventListener('online', retry); };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', retry);
+      window.removeEventListener('pagehide', onPageHide);
+    };
   }, []);
 }

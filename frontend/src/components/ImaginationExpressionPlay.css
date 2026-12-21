@@ -1,4 +1,8 @@
 .creative-studio { width: min(100%, 860px); color: #49372f; }
+.creative-practice-colors { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; }
+.creative-practice-colors button { width:64px; height:64px; border-radius:50%; border:3px solid white; }
+.creative-practice-colors button[aria-pressed="true"] { outline:4px solid #365b3b; }
+.daily-guidance__trial .number-paint, .creative-studio > .number-paint, .creative-studio > .scene-gallery-preview { max-width:330px; margin-inline:auto; }
 .creative-studio--menu { width: 100%; min-height: 0; }
 .creative-studio__hero, .creative-studio__heading { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; text-align: left; }
 .creative-studio__hero { min-height: 132px; padding: 16px 22px; border: 2px solid #ecd2a7; border-radius: 28px; background: linear-gradient(120deg, #fff9e8, #fff2d8); }

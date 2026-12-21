@@ -96,7 +96,7 @@ export function ActivitySelection({ onSelect, allowedActivitySlug }: {
   }, []);
   // Imagination has its own entry in the main menu; keep it in the shared
   // catalogue while excluding the duplicate card from this selection screen.
-  const activities = (visibleActivities ?? defaultActivities).filter(activity => activity.id !== 'IMAGINATION'
+  const activities = (visibleActivities ?? defaultActivities).filter(activity => (activity.id !== 'IMAGINATION' || allowedActivitySlug === ACTIVITY_SLUG_BY_ID.IMAGINATION)
     && (!allowedActivitySlug || ACTIVITY_SLUG_BY_ID[activity.id] === allowedActivitySlug));
   return <div className="activity-selection">
     <div className="activity-selection__heading">

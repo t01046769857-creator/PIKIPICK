@@ -159,8 +159,10 @@ export class GameApiRecorder {
     if (!this.current || this.current.request.mode !== state.mode) {
       if (this.current) this.end(this.current);
       if (this.queue.length >= maxSessions) { this.warnOffline(); return; }
+      // Another activity may have handed off its lease since this recorder mounted.
+      this.institutionPlay = readInstitutionPlay();
       this.current = { request: { activity_slug: this.runtime.activitySlug, activity_version: this.runtime.activityVersion,
-        client_session_id: crypto.randomUUID(), player_id: this.playerId,
+        client_session_id: crypto.randomUUID(), player_id: this.institutionPlay?.playerId ?? this.playerId,
         session_token: (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', ''), mode: state.mode,
         ...(this.institutionPlay ? { institution_play_token: this.institutionPlay.token } : {}) },
         ...(institutionPlanLink(this.institutionPlay) ? { planLink: institutionPlanLink(this.institutionPlay) } : {}),
@@ -221,9 +223,15 @@ export class GameApiRecorder {
     for (const job of [...this.queue]) {
       if (!job.request.institution_play_token) job.request.player_id = guestPlayerId!;
       if (!job.serverId) {
-        const session = await this.post('/api/sessions', job.request);
+        const session = await this.post('/api/sessions', job.planLink
+          ? { ...job.request, plan_id: job.planLink.planId, plan_item_id: job.planLink.itemId }
+          : job.request);
         if (!uuidPattern.test(session.id)) throw new Error('Invalid session response');
         job.serverId = session.id;
+        // Older servers omit the linked configuration. Only those need /start.
+        if ('configuration' in session && session.configuration && typeof session.configuration === 'object') {
+          job.planLink = undefined;
+        }
         try {
           rememberRewardSession({ serverId: job.serverId, token: job.request.session_token, playerId: job.request.player_id },
             Boolean(job.request.institution_play_token), this.storage);

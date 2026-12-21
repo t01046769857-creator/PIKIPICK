@@ -1146,6 +1146,21 @@ def record_play_event(db, *, session, payload, legacy_schema):
     if session.status != 'active':
         raise Phase01Conflict('Session is already completed')
 
+    if payload.event_type == 'muk_turn':
+        if (context and context.environment == 'INSTITUTION') or (session.details or {}).get('play_kind') != 'muk_match':
+            raise Phase01Conflict('A free match session is required')
+        previous = db.scalar(select(PlayEvent).where(PlayEvent.session_id == session.id)
+            .order_by(PlayEvent.sequence.desc()).limit(1))
+        if previous is None:
+            if payload.sequence != 1:
+                raise Phase01Conflict('Opening turn required')
+        elif (previous.event_type != 'muk_turn' or previous.sequence + 1 != payload.sequence
+                or previous.details['winner'] is not None
+                or previous.details['next_attacker'] != payload.details['attacker']):
+            raise Phase01Conflict('Turn does not follow the stored match')
+    elif (session.details or {}).get('play_kind') == 'muk_match' and payload.event_type != 'session_ended':
+        raise Phase01Conflict('A match cannot submit learning scores')
+
     values = payload.model_dump()
     values['client_event_id'] = str(payload.client_event_id)
     event = PlayEvent(session_id=session.id, **values)

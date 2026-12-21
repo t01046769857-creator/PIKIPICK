@@ -5,6 +5,7 @@ import { gridLine, gridPointFromClientPosition, type GridPoint } from '../creati
 import { readCreativeArtworks, writeCreativeArtworks } from '../creative/serializer';
 import { useCreativeDocument } from '../creative/useCreativeDocument';
 import { learningRecordingService } from '../game/learning/learningApiRecorder';
+import { readInstitutionPlay } from '../game/institutionPlay';
 import { audioManager } from '../game/audioManager';
 import { CreativeSceneArtwork } from './CreativeSceneArtwork';
 import { CreativeSceneEditor } from './CreativeSceneEditor';
@@ -123,6 +124,32 @@ function NumberPaintCanvas({ document, color, interactive, animated, mode = 'num
   </div>;
 }
 
+/** Reuse the editor's pointer/keyboard surface without creating or saving artwork. */
+export function ExpressionPractice({ onComplete, onSkip, disabled }: {
+  onComplete: () => void; onSkip: () => void; disabled: boolean;
+}) {
+  const [color, setColor] = useState(numberPaintPalette[0].color);
+  const [sample, setSample] = useState(() => {
+    const sheet = newNumberPaintDocument();
+    return { ...sheet, columns: 3, rows: 2, cells: sheet.cells.filter(cell => cell.column < 3 && cell.row < 2) };
+  });
+  const painted = sample.cells.some(cell => cell.color);
+  return <div className="daily-guidance__trial">
+    <PikiCharacter expression={painted ? 'successHappy' : 'basicGreeting'} size="small" />
+    <h2>색을 골라 칠해 봐요</h2>
+    <div className="creative-practice-colors">{numberPaintPalette.slice(0, 4).map((paint, index) =>
+      <button type="button" key={paint.color} aria-label={`${index + 1}번 색`} aria-pressed={color === paint.color}
+        disabled={disabled} style={{ backgroundColor: paint.color }} onClick={() => setColor(paint.color)} />)}</div>
+    <NumberPaintCanvas document={sample} color={color} mode="free" interactive={!disabled} animated={false}
+      onPaint={points => setSample(previous => ({ ...previous, cells: previous.cells.map(cell =>
+        points.some(p => p.column === cell.column && p.row === cell.row) ? { ...cell, color } : cell) }))} />
+    <div className="daily-guidance__actions">
+      <button type="button" disabled={disabled} onClick={onSkip}>나중에</button>
+      <button type="button" className="primary" disabled={disabled || !painted} onClick={onComplete}>놀이 시작</button>
+    </div>
+  </div>;
+}
+
 function NumberPaintEditor({ onBack, initialDocument, onSaved, initialStatus }: {
   onBack: () => void;
   initialDocument: NumberPaintDocument;
@@ -149,6 +176,8 @@ function NumberPaintEditor({ onBack, initialDocument, onSaved, initialStatus }: 
     });
   };
   const saveArtwork = (status: CreativeArtwork<NumberPaintDocument>['status']) => {
+    if (status === 'completed' && !document.cells.some(cell => cell.color)) { setSaveMessage('먼저 색을 칠해 봐요.'); return; }
+    if (status === 'completed' && savedStatus === 'completed') { setCompleted(true); return; }
     const ok = onSaved(artworkFrom(document, status));
     setSaveMessage(ok ? '작품을 저장했어요!' : '저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.');
     if (ok) setSavedStatus(status);
@@ -157,9 +186,10 @@ function NumberPaintEditor({ onBack, initialDocument, onSaved, initialStatus }: 
   const paintedCount = document.cells.filter(cell => cell.color).length;
   const isFinished = paintedCount === document.cells.length;
   useEffect(() => {
+    if (savedStatus === 'completed' || document === initialDocument) return;
     const timer = window.setTimeout(() => setSaveMessage(onSaved(artworkFrom(document, savedStatus)) ? '작품이 자동 저장되었어요.' : '자동 저장에 실패했어요. 저장 공간을 확인해 주세요.'), 500);
     return () => window.clearTimeout(timer);
-  }, [document, savedStatus, onSaved]);
+  }, [document, initialDocument, savedStatus, onSaved]);
 
   return <section className="creative-studio" aria-labelledby="number-paint-title">
     <header className="creative-studio__heading"><PikiCharacter expression="curious" size="small" className="creative-studio__piki" /><div><span>첫 번째 창작 놀이</span><h2 id="number-paint-title">알록달록 숫자 그림</h2><p>색을 고르고 숫자 칸을 톡톡 눌러, 나만의 그림을 꾸며 보세요.</p></div><div className="number-paint__preview"><span>작품 미리보기</span><NumberPaintCanvas document={document} color={selectedColor.color} interactive={false} animated={false} mode={mode} /></div></header>
@@ -201,7 +231,18 @@ function CreativeGallery({ artworks, onBack, onOpen }: {
   </section>;
 }
 
-export function ImaginationExpressionPlay({ onBack, onMenuStateChange, registerBack, onEnterStep }: { onBack: () => void; onMenuStateChange?: (isMenu: boolean) => void; registerBack?: (handler: (() => boolean) | null) => void; onEnterStep?: () => void }) {
+export function ImaginationExpressionPlay({ onBack, onMenuStateChange, registerBack, onEnterStep, onPlanReturn }: { onBack: () => void; onMenuStateChange?: (isMenu: boolean) => void; registerBack?: (handler: (() => boolean) | null) => void; onEnterStep?: () => void; onPlanReturn?: () => void }) {
+  const [handoff, setHandoff] = useState<'editing' | 'ready' | 'saving' | 'retry' | 'finished'>('editing');
+  const advance = async () => {
+    if (handoff !== 'ready' && handoff !== 'retry') return;
+    setHandoff('saving');
+    try {
+      if (!await learningRecordingService.flush(true)) throw new Error('SAVE_PENDING');
+      const result = await learningRecordingService.handoffCompletedPlan('EXPRESSION');
+      if (result.nextItem) onPlanReturn?.();
+      else setHandoff('finished');
+    } catch { setHandoff('retry'); }
+  };
   const [screen, setScreen] = useState<Screen>('MENU');
   const [openedFromGallery, setOpenedFromGallery] = useState(false);
   const [artworks, setArtworks] = useState<CreativeArtwork[]>(() => readCreativeArtworks());
@@ -224,6 +265,7 @@ export function ImaginationExpressionPlay({ onBack, onMenuStateChange, registerB
     if (artwork.status === 'completed') learningRecordingService.recordCreativeEvent('creative_work_completed', artwork.document.kind, {
       id: artwork.id, revision: artwork.document.updatedAt, status: artwork.status, contentCount,
     });
+    if (artwork.status === 'completed' && readInstitutionPlay()?.planItemId) setHandoff('ready');
     return true;
   }, []);
 
@@ -240,6 +282,7 @@ export function ImaginationExpressionPlay({ onBack, onMenuStateChange, registerB
 
   useLayoutEffect(() => {
     registerBack?.(() => {
+      if (handoff !== 'editing') return true;
       if (screen === 'MENU') return false;
       learningRecordingService.close('EXPRESSION');
       if (openedFromGallery && screen !== 'GALLERY') { setOpenedFromGallery(false); setScreen('GALLERY'); }
@@ -247,8 +290,20 @@ export function ImaginationExpressionPlay({ onBack, onMenuStateChange, registerB
       return true;
     });
     return () => registerBack?.(null);
-  }, [screen, openedFromGallery, registerBack]);
+  }, [screen, openedFromGallery, registerBack, handoff]);
 
+  if (handoff !== 'editing') return <section className="creative-studio" aria-live="polite">
+    <PikiCharacter expression="successHappy" size="small" />
+    <h2>{handoff === 'finished' ? '오늘의 놀이를 모두 마쳤어요!' : '내 작품을 완성했어요!'}</h2>
+    {artworks[0]?.document.kind === 'number-paint'
+      ? <NumberPaintCanvas document={artworks[0].document} color="#000" interactive={false} animated mode={artworks[0].document.mode} />
+      : artworks[0] && <svg className="scene-gallery-preview" viewBox="0 0 100 100"><CreativeSceneArtwork document={artworks[0].document} /></svg>}
+    <div className="creative-studio__actions">
+      <button type="button" className="primary" disabled={handoff === 'saving'} onClick={handoff === 'finished' ? onPlanReturn : advance}>
+        {handoff === 'saving' ? '저장 중…' : handoff === 'retry' ? '다시 저장' : handoff === 'finished' ? '놀이 마치기' : '다음 놀이'}
+      </button>
+    </div>
+  </section>;
   const leaveStep = onEnterStep ? onBack : returnToMenu;
   if (screen === 'NUMBER_PAINT') return <NumberPaintEditor key={editingDocument.id} initialDocument={editingDocument} initialStatus={editingStatus} onSaved={persistArtwork} onBack={leaveStep} />;
   if (screen === 'SCENE') return <SceneEditor key={editingScene.id} initialDocument={editingScene} initialStatus={editingStatus} onSaved={persistArtwork} onBack={leaveStep} />;

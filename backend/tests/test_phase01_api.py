@@ -328,6 +328,8 @@ class Phase01ApiTests(unittest.TestCase):
         lease_response = self.client.post(f'/api/teacher/children/{self.player}/institution-play',
             json={}, headers=self.auth)
         self.assertEqual(lease_response.status_code, 200, lease_response.text)
+        # A TiDB DATETIME(0) column must not round up the next lease's deadline.
+        self.assertNotIn('.', lease_response.json()['expires_at'])
         original_lease_token = lease_response.json()['institution_play_token']
         original_session_token = uuid4().hex + uuid4().hex
         started = self.client.post('/api/sessions', json={

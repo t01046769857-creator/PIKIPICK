@@ -546,7 +546,7 @@ def teacher_dashboard_output(db: Session, player: Player, days: int, environment
         "book_recommendations": {"status": "unavailable", "reason": "도서관 정보나루 API 승인 전에는 실제 도서를 추천하지 않습니다."}}
 
 
-from .learning_validation import LearningValidationError, GAME_RULES, validate_learning_round
+from .learning_validation import LearningValidationError, GAME_RULES, validate_learning_round, validate_muk_turn
 
 def version_config(version: ActivityVersion):
     if not isinstance(version.config, dict):
@@ -559,11 +559,21 @@ def version_config(version: ActivityVersion):
 
 
 def validate_event(payload: EventCreate, session: PlaySession, activity: Activity, version: ActivityVersion):
-    config = version_config(version)
+    config = effective_activity_config(activity.slug, version_config(version))
     if payload.event_type == 'support_interaction':
         raise HTTPException(422, 'Use the planned-round support contract for support interactions')
     if payload.event_type not in config.get("event_types", [payload.event_type]):
         raise HTTPException(422, "Event type is not enabled for this activity version")
+    if payload.event_type == 'muk_turn':
+        if (activity.slug != 'muk-jji-ppa' or session.mode != 'ATTACK'
+                or 'round_result' not in config.get('event_types', [])
+                or any(value is not None for value in (payload.round_index, payload.success, payload.score))):
+            raise HTTPException(422, 'Expected an unscored Muk turn')
+        try:
+            validate_muk_turn(payload.sequence, payload.details)
+        except LearningValidationError as error:
+            raise HTTPException(422, str(error)) from error
+        return
     if payload.event_type in CREATIVE_EVENT_TYPES:
         if activity.slug != EXPRESSION_ACTIVITY_SLUG or session.mode != "CREATE":
             raise HTTPException(422, "Creative events require an expression activity session")
@@ -878,7 +888,9 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         teacher = authorize_teacher(db, authorization)
         child = authorize_institution_child(db, teacher, player_id)
         raw_token = secrets.token_urlsafe(32)
-        expires_at = utcnow() + timedelta(minutes=payload.expires_in_minutes)
+        # TiDB DATETIME(0) rounds fractional seconds. Issue the identical UTC
+        # deadline that the next lease inherits, without extending its lifetime.
+        expires_at = utcnow().replace(microsecond=0) + timedelta(minutes=payload.expires_in_minutes)
         lease = InstitutionPlayLease(institution_id=child.institution_id, teacher_id=teacher.id,
             child_id=child.id, player_id=child.player_id, token_hash=hash_token(raw_token), expires_at=expires_at)
         db.add(lease); db.commit()
@@ -953,6 +965,10 @@ def create_app(database: Database | None = None, book_service: BookRecommendatio
         if not version:
             raise HTTPException(404, "Active activity version not found")
         config = version_config(version)
+        if payload.details.get('play_kind') == 'muk_match' and (
+                activity.slug != 'muk-jji-ppa' or payload.mode != 'ATTACK' or payload.institution_play_token
+                or 'muk_turn' not in effective_activity_config(activity.slug, config).get('event_types', [])):
+            raise HTTPException(422, 'Match sessions require free Muk play')
         if "modes" in config and payload.mode not in config["modes"]:
             raise HTTPException(422, "Mode is not enabled for this activity version")
         if activity.slug in GAME_RULES and "round_result" in config.get("event_types", []) \

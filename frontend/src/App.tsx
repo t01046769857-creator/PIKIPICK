@@ -472,10 +472,12 @@ export default function App({ initialPhase = 'START', initialLearningGameId }: {
         else setComingSoonActivity(activity);
       }} />}
 
-      {state.phase === 'IMAGINATION_EXPRESSION' && <ImaginationExpressionPlay onBack={goBack} onMenuStateChange={setImaginationMenuActive} onEnterStep={() => pushLayer('imagination')} registerBack={handler => { imaginationBack.current = handler; }} />}
+      {state.phase === 'IMAGINATION_EXPRESSION' && <ImaginationExpressionPlay onBack={goBack} onMenuStateChange={setImaginationMenuActive} onEnterStep={() => pushLayer('imagination')} registerBack={handler => { imaginationBack.current = handler; }}
+        onPlanReturn={() => navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })} />}
 
       {state.phase === 'LEARNING_PLAY' && <LearningGames gameId={learningGameId} onBack={goBack}
-        onNextActivity={gameId => dispatch({ type: 'OPEN_LEARNING_GAME', gameId })} />}
+        onNextActivity={gameId => gameId ? dispatch({ type: 'OPEN_LEARNING_GAME', gameId })
+          : navigate({ type: 'NAVIGATE', phase: 'ACTIVITY_SELECT' })} />}
 
       {state.phase === 'SECRET_LAND' && <LxpSecretLandDashboard
         successCount={state.successCount}

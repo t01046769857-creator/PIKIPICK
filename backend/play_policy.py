@@ -32,12 +32,24 @@ def effective_activity_config(activity_slug: str, configuration: object) -> dict
     capabilities = result.get('capabilities')
     capabilities = dict(capabilities) if isinstance(capabilities, dict) else {}
 
+    if (activity_slug == 'imagination-expression' and isinstance(event_types, list)
+            and 'creative_work_completed' in event_types and 'round_result' not in event_types):
+        capabilities.setdefault('rounds', False)
+        if capabilities['rounds'] is False:
+            result.setdefault('completion_event_types', ['creative_work_completed'])
+            result.setdefault('participation_evidence_events', [
+                event for event in ('creative_work_saved', 'creative_work_completed') if event in event_types
+            ])
+
     if 'rounds' not in capabilities and known_contract:
         capabilities['rounds'] = True
     if capabilities:
         result['capabilities'] = capabilities
 
     if known_contract and capabilities.get('rounds') is True:
+        if activity_slug == 'muk-jji-ppa' and 'muk_turn' not in event_types:
+            # Non-scored free matches share the published gesture activity.
+            result['event_types'] = [*event_types, 'muk_turn']
         result.setdefault('round_completes_on_success', True)
         result.setdefault('participation_evidence_events', ['round_result'])
     return result

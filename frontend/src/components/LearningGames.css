@@ -27,6 +27,18 @@
 .pattern-sequence { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-height: 130px; margin: 10px auto; padding: 15px; border-radius: 22px; background: #f5eff8; font-size: clamp(1.8rem, 6vw, 3rem); }.pattern-sequence span { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; background: #fff; box-shadow: 0 3px 0 #dbcce1; }.pattern-sequence span.is-blank { color: #d58a66; background: #fff2db; }
 .learning-feedback { min-height: 350px; display: grid; place-items: center; align-content: center; gap: 8px; padding: 24px; border: 3px solid #dfcdbb; border-radius: 26px; background: #fffaf1; }.learning-feedback.is-correct { background: #f1fae9; border-color: #a7c98d; }.learning-feedback.is-retry { background: #fff5e9; border-color: #ebc18c; }.learning-feedback > .piki-character { --piki-size: 96px !important; margin-bottom: -6px; }.learning-feedback strong { font-size: 1.45rem; }.learning-feedback span { color: #725f55; font-weight: 800; }.learning-feedback__actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }.learning-feedback .primary { margin-top: 4px; padding: 11px 20px; }
 .learning-games__footer { display: flex; justify-content: center; margin-top: 12px; }
+.learning-games .muk-match-launch { display: block; min-height: 64px; padding: 10px 32px; margin: 6px auto; font-size: 1.25rem; }
+.muk-match { margin: auto; max-width: 630px; color: #593321; text-align: center; }
+.muk-match h2 { margin: 0 0 12px; }
+.muk-match__roles { display: flex; justify-content: center; gap: 12px; }
+.muk-match__roles strong { min-width: 36%; border-radius: 22px; background: #d9eaf7; color: #2c526e; padding: 10px; font-size: 1.2rem; }
+.muk-match__roles .is-attacking { background: #ffe198; color: #71371e; }
+.muk-match .learning-choice.is-guided { outline: 4px solid #edb448; background: #fff1c1; }
+.muk-match button { min-height: 64px; margin: 6px auto; }
+.muk-match .learning-choice { width: 100%; }
+.muk-match .learning-character-row > .piki-hand { flex: 0 0 20%; max-width: 100px; }
+.muk-match .primary { min-width: 164px; font-size: 1.3rem; }
+.muk-match .text-action { border: 0; background: transparent; font: inherit; color: #365b3b; font-weight: 900; }
 @media (max-width: 640px) {
   .learning-level-picker { gap: 4px; }.learning-level-picker button { border-radius: 11px; padding: 6px 2px; }.learning-level-picker button small { font-size: .53rem; }
   .learning-games__tools { align-items: flex-start; flex-direction: column; }.learning-question { min-height: 330px; padding: 12px 9px; border-radius: 21px; }.learning-character-row .piki-hand { width: 82px; height: 82px; }.learning-choice-grid { gap: 6px; }.learning-choice--gesture { min-height: 70px; }.learning-choice--gesture .piki-hand { width: 47px; height: 47px; }.counting-items { min-height: 180px; }.number-equation { min-height: 112px; gap: 4px; padding: 8px; }.number-counters { max-width: 140px; font-size: 1.1rem; }.pattern-sequence { gap: 5px; padding: 9px; }.pattern-sequence span { width: 43px; height: 43px; border-radius: 12px; }.learning-feedback { min-height: 330px; padding: 18px 12px; }

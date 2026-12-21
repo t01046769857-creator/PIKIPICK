@@ -87,6 +87,8 @@ export function TeacherDailyPlan({ playerId, allowAutoAdjustment = false }: {
   const [readiness, setReadiness] = useState<{ ready: boolean; missing_tables: string[]; migration_recorded: boolean } | null>(null);
   const [activities, setActivities] = useState<TeacherActivityOption[]>([]);
   const [catalog, setCatalog] = useState<ApiContent[]>([]);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [reload, setReload] = useState(0);
   const [plan, setPlan] = useState<DailyPlan | null>(null);
   const [planResolved, setPlanResolved] = useState(false);
   const [required, setRequired] = useState<string[]>([]);
@@ -128,13 +130,15 @@ export function TeacherDailyPlan({ playerId, allowAutoAdjustment = false }: {
     void Promise.all([getDailyPlanReadiness(), getTeacherActivities(), fetchContentCatalog()])
       .then(([schema, activityResult, content]) => {
         if (!active) return;
+        if (!content) { setCatalogFailed(true); return; }
         setReadiness(schema);
         setActivities(activityResult.activities);
-        setCatalog(content ?? []);
+        setCatalog(content);
+        setCatalogFailed(false);
       })
-      .catch(() => { if (active) setMessage('놀이 계획 기능의 준비 상태를 확인하지 못했어요.'); });
+      .catch(() => { if (active) setCatalogFailed(true); });
     return () => { active = false; };
-  }, []);
+  }, [reload]);
 
   useEffect(() => {
     if (!readiness?.ready || !playerId) return;
@@ -171,10 +175,11 @@ export function TeacherDailyPlan({ playerId, allowAutoAdjustment = false }: {
   }, [date, playerId, readiness?.ready]);
 
   useEffect(() => {
-    if (!planResolved || plan || required.length || eligible.length < DAILY_PLAY_TIME_POLICY.baseItemCount) return;
+    // Initialize a blank date once. Clearing both defaults is a valid edit.
+    if (!planResolved || plan || eligible.length < DAILY_PLAY_TIME_POLICY.baseItemCount) return;
     setRequired(eligible.slice(0, DAILY_PLAY_TIME_POLICY.baseItemCount).map(item => item.id));
     setAllowed(eligible.map(item => item.id));
-  }, [eligible, plan, planResolved, required.length]);
+  }, [eligible, plan, planResolved]);
 
   const toggle = (values: string[], setValues: (next: string[]) => void, id: string) => {
     setValues(values.includes(id) ? values.filter(value => value !== id) : [...values, id]);
@@ -269,7 +274,9 @@ export function TeacherDailyPlan({ playerId, allowAutoAdjustment = false }: {
   </section>;
   if (!readiness) return <section className="teacher-lms__card teacher-lms__card--wide" aria-labelledby="teacher-daily-plan-title">
     <span>오늘의 놀이</span><h2 id="teacher-daily-plan-title">계획 기능 상태를 확인할 수 없어요</h2>
-    <p>{message || '권한과 저장 스키마를 확인하는 중이에요.'}</p>
+    {catalogFailed ? <><p role="alert">놀이 목록과 계획 설정을 불러오지 못했어요.</p>
+      <button type="button" onClick={() => { setCatalogFailed(false); setReload(n => n + 1); }}>다시 불러오기</button>
+    </> : <p>{message || '권한과 저장 스키마를 확인하는 중이에요.'}</p>}
     <p>상태를 확인하지 못한 동안 계획 저장을 열지 않습니다.</p>
   </section>;
 

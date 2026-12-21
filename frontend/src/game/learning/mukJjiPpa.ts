@@ -15,7 +15,7 @@ export const mukLevels: readonly LearningLevelConfig[] = [
   { id: 1, title: '이기는 손 찾기', ruleId: 'muk-rps', warmup: true },
   { id: 2, title: '공격권 알아보기', ruleId: 'muk-attack' },
   { id: 3, title: '같은 손이면 승리', ruleId: 'muk-match' },
-  { id: 4, title: '묵찌빠 대결', ruleId: 'muk-duel' },
+  { id: 4, title: '대결 연습', ruleId: 'muk-duel' },
 ];
 
 const gestures: readonly Gesture[] = ['ROCK', 'SCISSORS', 'PAPER'];
@@ -57,4 +57,24 @@ export function judgeMukProblem(problem: MukProblem, choice: Gesture): boolean {
 
 export function gestureName(gesture: Gesture): string {
   return gesture === 'ROCK' ? '바위' : gesture === 'SCISSORS' ? '가위' : '보';
+}
+
+export type MukSide = MukProblem['attacker'];
+export interface MukTurn {
+  player: Gesture;
+  opponent: Gesture;
+  attacker: MukSide | null;
+  next_attacker: MukSide | null;
+  winner: MukSide | null;
+  used_hint: boolean;
+}
+
+/** No attacker yet means opening rock-paper-scissors. A tie then replays the opening. */
+export function playMukTurn(attacker: MukSide | null, player: Gesture, opponent: Gesture, usedHint: boolean): MukTurn {
+  const same = player === opponent;
+  return {
+    attacker, player, opponent, used_hint: usedHint,
+    next_attacker: same ? null : beats[player] === opponent ? 'CHILD' : 'PIKI',
+    winner: same ? attacker : null,
+  };
 }

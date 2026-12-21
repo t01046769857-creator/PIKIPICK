@@ -90,6 +90,43 @@ class ApiTests(unittest.TestCase):
                 "round_index": 1, "success": True, "occurred_at": "2026-11-13T10:00:00+09:00",
                 "details": {"mode": "WIN", "opponent": "ROCK", "player": "PAPER"}}
 
+    def test_muk_turns_are_serial_unscored_and_idempotent(self):
+        seed_learning_activities(self.database.engine, activate=True)
+        self.session_body.update(activity_slug='muk-jji-ppa', mode='ATTACK', details={'play_kind': 'muk_match'})
+        session = self.session()
+        path = '/api/sessions/' + session['id']
+        token = self.session_body['session_token']
+
+        def turn(n, player, opponent, before=None, after=None, winner=None):
+            return dict(client_event_id=str(uuid4()), sequence=n, event_type='muk_turn',
+                        occurred_at='2026-12-21T02:03:04.567Z', details=dict(
+                            player=player, opponent=opponent, attacker=before,
+                            next_attacker=after, winner=winner, used_hint=False))
+
+        def post(body, expected):
+            status, saved = self.api.request('POST', path + '/events', body, token=token)
+            self.assertEqual(status, expected, saved)
+            return saved
+
+        opening = turn(1, 'ROCK', 'ROCK')
+        post(dict(opening, success=True), 422)
+        post(dict(opening, details=dict(opening['details'], recognition_error=True)), 422)
+        post(turn(1, 'UNKNOWN', 'ROCK'), 422)
+        first = post(opening, 201)
+        self.assertEqual(first['id'], post(opening, 200)['id'])
+        post(turn(2, 'ROCK', 'SCISSORS', after='CHILD'), 201)
+        post(turn(3, 'ROCK', 'ROCK', 'PIKI', winner='PIKI'), 409)
+        post(turn(3, 'ROCK', 'PAPER', 'CHILD', 'PIKI'), 201)
+        post(turn(4, 'ROCK', 'ROCK', 'PIKI', winner='CHILD'), 422)
+        last = post(turn(4, 'ROCK', 'ROCK', 'PIKI', winner='PIKI'), 201)
+        self.assertIsNone(last['success'])
+        self.assertEqual(last['details']['winner'], 'PIKI')
+        post(turn(5, 'ROCK', 'ROCK'), 409)
+        status, stored = self.api.request('GET', path, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual([e['sequence'] for e in stored['events']], [1, 2, 3, 4])
+        self.assertTrue(all(e['success'] is None and e['round_index'] is None for e in stored['events']))
+
     def test_spa_refresh_does_not_mask_missing_service_or_review_routes(self):
         with tempfile.TemporaryDirectory() as directory, patch('backend.main.FRONTEND_DIST_DIR', Path(directory)):
             (Path(directory) / 'index.html').write_text('<main>PIKIPICK</main>', encoding='utf8')

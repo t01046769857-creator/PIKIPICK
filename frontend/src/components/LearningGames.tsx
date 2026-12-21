@@ -6,6 +6,7 @@ import { audioManager } from '../game/audioManager';
 import { PikiHand } from './PikiHand';
 import { PikiCharacter } from './PikiCharacter';
 import { PikiOpponent } from './PikiOpponent';
+import { MukMatch } from './MukMatch';
 import type { Gesture } from '../game/types';
 import { chooseLearningLevel, readLearningProgress, saveLearningProgress, suggestNextLevel, updateLearningProgress } from '../game/learning/storage';
 import type { LearningGameId, LearningLevelConfig, LearningProgress } from '../game/learning/types';
@@ -15,7 +16,7 @@ import { createNumberProblem, isNumberAnswer, numberLevels, type NumberProblem }
 import { createPatternProblem, isPatternAnswer, patternLevels, patternTokenLabel, patternTokenParts, type PatternProblem, type PatternToken } from '../game/learning/patterns';
 import './LearningGames.css';
 
-interface LearningGamesProps { gameId: LearningGameId; onBack: () => void; onNextActivity?: (gameId: LearningGameId) => void; }
+interface LearningGamesProps { gameId: LearningGameId; onBack: () => void; onNextActivity?: (gameId: LearningGameId | null) => void; }
 type LearningProblem = MukProblem | CountingProblem | NumberProblem | PatternProblem;
 
 const gameTitles: Record<LearningGameId, { title: string; subtitle: string; levels: readonly LearningLevelConfig[] }> = {
@@ -150,6 +151,7 @@ export function LearningTutorialPractice({ gameId, onComplete, onSkip, disabled 
   const [feedback, setFeedback] = useState<'retry' | 'success' | null>(null);
   const [hint, setHint] = useState(false);
   const answer = (correct: boolean) => setFeedback(correct ? 'success' : 'retry');
+  if (gameId === 'MUK_JJI_PPA') return <MukMatch practice onComplete={onComplete} disabled={disabled} onExit={onSkip} />;
 
   return <div className="daily-guidance__trial" aria-label={`${gameTitles[gameId].title} 체험 연습`}>
     <div className="daily-guidance__trial-heading">
@@ -160,8 +162,6 @@ export function LearningTutorialPractice({ gameId, onComplete, onSkip, disabled 
       ? <p className="daily-guidance__trial-result" role="status">잘 해봤어요!</p>
       : <>
         <fieldset className="daily-guidance__trial-input" disabled={disabled}>
-          {gameId === 'MUK_JJI_PPA' && <MukGame problem={problem as MukProblem}
-            onAnswer={choice => answer(judgeMukProblem(problem as MukProblem, choice))} hint={hint} />}
           {gameId === 'COUNTING' && <CountingGame problem={problem as CountingProblem} selected={selectedItems}
             onToggle={id => setSelectedItems(current => {
               const next = new Set(current);
@@ -192,6 +192,7 @@ export function LearningGames({ gameId, onBack, onNextActivity }: LearningGamesP
   const [officialProgress, setOfficialProgress] = useState<ParticipantPlanItem['roundProgress']>();
   const [nextPending, setNextPending] = useState(false);
   const [planCompleted, setPlanCompleted] = useState(false);
+  const [matchOpen, setMatchOpen] = useState(false);
   const [progress, setProgress] = useState<LearningProgress>(() => readLearningProgress(gameId));
   const [problem, setProblem] = useState<LearningProblem | null>(() => planned ? null : problemFor(gameId, progress.currentLevel, progress.currentProblemIndex));
   const [selectedItems, setSelectedItems] = useState<Set<number>>(new Set());
@@ -427,6 +428,14 @@ export function LearningGames({ gameId, onBack, onNextActivity }: LearningGamesP
     }
   };
   supportActionRef.current = performSupportAction;
+  const allowMatch = gameId === 'MUK_JJI_PPA' && !planned && !readInstitutionPlay();
+  if (allowMatch && matchOpen) return <section className="learning-games" aria-label="묵찌빠 실전">
+    <MukMatch practice={false} onExit={() => {
+      learningRecordingService.close(gameId);
+      setMatchOpen(false);
+    }} />
+    <div className="learning-games__footer"><button type="button" className="secondary-action" onClick={onBack}>놀이 고르기로</button></div>
+  </section>;
   if (planned && planCompleted) return <section className="learning-games" aria-live="polite">
     <PikiCharacter expression="basicGreeting" size="large" />
     <h2>오늘의 놀이를 모두 마쳤어요!</h2>
@@ -518,6 +527,10 @@ export function LearningGames({ gameId, onBack, onNextActivity }: LearningGamesP
         if (item?.status === 'completed' && item.roundProgress?.remaining === 0) {
           const result = await learningRecordingService.handoffCompletedPlan(gameId);
           if (result.nextItem) {
+            if (['rock-paper-scissors', 'imagination-expression'].includes(result.nextItem.activitySlug)) {
+              onNextActivity?.(null);
+              return;
+            }
             const nextGame = ({ 'muk-jji-ppa': 'MUK_JJI_PPA', 'finger-count': 'COUNTING',
               'number-play': 'NUMBER', 'pattern-order': 'PATTERN' } as const)[result.nextItem.activitySlug as
                 'muk-jji-ppa' | 'finger-count' | 'number-play' | 'pattern-order'];
@@ -562,7 +575,10 @@ export function LearningGames({ gameId, onBack, onNextActivity }: LearningGamesP
       return;
     }
     const nextProblemValue = problemFor(gameId, progress.currentLevel, progress.currentProblemIndex);
-    if (nextProblemValue.id !== problem.id) problemAttemptIndex.current = 0;
+    if (nextProblemValue.id !== problem.id) {
+      problemAttemptIndex.current = 0;
+      roundHadHint.current = false;
+    }
     setProblem(nextProblemValue);
     setSelectedItems(new Set());
     setFeedback(null);
@@ -577,6 +593,7 @@ export function LearningGames({ gameId, onBack, onNextActivity }: LearningGamesP
     saveLearningProgress(next);
     setProblem(problemFor(gameId, next.currentLevel, next.currentProblemIndex));
     setSelectedItems(new Set());
+    roundHadHint.current = false;
     setFeedback(null);
     answerLock.current = false;
     problemAttemptIndex.current = 0;
@@ -596,7 +613,11 @@ export function LearningGames({ gameId, onBack, onNextActivity }: LearningGamesP
     <header className="learning-games__heading">
       <span className="learning-games__eyebrow">천천히 찾아도 괜찮아요</span>
       <h2 id="learning-games-title">{game.title}</h2>
-      <p>{game.subtitle}</p>
+      {allowMatch ? <button type="button" className="primary muk-match-launch" onClick={() => {
+        learningRecordingService.close(gameId);
+        setMatchOpen(true);
+      }}>피키와 한 판!</button> : <p>{game.subtitle}</p>}
+      {allowMatch && <strong>규칙 연습</strong>}
       <div className="learning-progress-summary"><span>{progress.currentLevel}단계 · {progress.currentProblemIndex + 1}번째 놀이</span>{planned && officialProgress ? <span>완료 {officialProgress.completed}/{officialProgress.confirmed}</span> : !planned && <span>혼자 찾아낸 답 {progress.correct}개</span>}</div>
     </header>
     {!planned && <LevelPicker config={game.levels} currentLevel={progress.currentLevel} onSelect={selectLevel} />}

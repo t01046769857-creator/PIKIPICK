@@ -120,6 +120,23 @@ def winning_gesture_against(opponent: str) -> str:
     return next(gesture for gesture, defeated in BEATS.items() if defeated == opponent)
 
 
+def validate_muk_turn(sequence: int, details: dict) -> None:
+    """A turn describes play, never a scored curriculum attempt."""
+    if set(details) != {'player', 'opponent', 'attacker', 'next_attacker', 'winner', 'used_hint'}:
+        raise LearningValidationError('Invalid match fields')
+    player, opponent = details['player'], details['opponent']
+    attacker = details['attacker']
+    if (not isinstance(player, str) or not isinstance(opponent, str)
+            or player not in GESTURES or opponent not in GESTURES
+            or attacker not in (None, 'CHILD', 'PIKI') or type(details['used_hint']) is not bool
+            or (sequence == 1 and attacker is not None)):
+        raise LearningValidationError('Invalid match input')
+    winner = attacker if player == opponent else None
+    next_attacker = None if player == opponent else ('CHILD' if BEATS[player] == opponent else 'PIKI')
+    if details['winner'] != winner or details['next_attacker'] != next_attacker:
+        raise LearningValidationError('Inconsistent match outcome')
+
+
 def muk_attacker(index: int) -> str:
     child_gesture, piki_gesture = MUK_ATTACK_SCENARIOS[abs(index) % len(MUK_ATTACK_SCENARIOS)]
     return "CHILD" if BEATS[child_gesture] == piki_gesture else "PIKI"

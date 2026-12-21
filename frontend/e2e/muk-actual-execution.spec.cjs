@@ -65,10 +65,13 @@ test('묵찌빠 실제 손 입력·오답 재시도·단계별 공격권·TiDB �
 
     const tutorial = page.getByRole('dialog', { name: '피키와 묵찌빠 체험 연습' });
     await expect(tutorial).toBeVisible();
-    const tutorialQuestion = tutorial.locator('.learning-question--muk');
-    const tutorialOpponent = await readRevealedGesture(tutorialQuestion);
-    await selectGesture(tutorial, winningGestureAgainst(tutorialOpponent));
-    await expect(tutorial.getByRole('status')).toHaveText('잘 해봤어요!');
+    await selectGesture(tutorial, 'ROCK');
+    await expect(tutorial.getByText('빛나는 손을 다시 눌러 봐요')).toBeVisible();
+    for (const [hand, phrase] of [['SCISSORS', '피키가 먼저'], ['PAPER', '내가 공격을'], ['SCISSORS', '내가 이겼어요']]) {
+      await selectGesture(tutorial, hand);
+      await expect(tutorial.getByRole('status')).toContainText(phrase);
+      if (!phrase.includes('이겼어요')) await tutorial.getByRole('button', { name: '다음 손' }).click();
+    }
     expect(sessionStartRequest).toBeUndefined();
     expect(eventReceipts).toEqual([]);
     await tutorial.getByRole('button', { name: '놀이 시작' }).click();
@@ -150,7 +153,8 @@ test('묵찌빠 실제 손 입력·오답 재시도·단계별 공격권·TiDB �
 });
 
 test('수 세기·숫자·패턴은 직접 체험 안내 뒤 정식 입력만 서버에 기록한다', async ({ browser }, testInfo) => {
-  test.setTimeout(120000);
+  // Six independent browser contexts, each with a missed attempt and retry.
+  test.setTimeout(240000);
   const games = [
     { id: 'FINGER_COUNT', title: '수 세기 놀이', guidanceTitle: '수 세기' },
     { id: 'NUMBER', title: '숫자 놀이', guidanceTitle: '숫자 놀이' },
@@ -229,11 +233,20 @@ test('수 세기·숫자·패턴은 직접 체험 안내 뒤 정식 입력만 �
         && new URL(response.url()).pathname === '/api/sessions', { timeout: 15000 });
       const eventResponseWait = page.waitForResponse(response => response.request().method() === 'POST'
         && /^\/api\/sessions\/[0-9a-f-]+\/events$/i.test(new URL(response.url()).pathname), { timeout: 15000 });
-      await formalAnswer.click();
+      await page.getByRole('button', { name:'도움 보기', exact:true }).click();
+      await expect(page.locator('.learning-hint').first()).toBeVisible();
+      await page.getByRole('button', { name:'힌트 닫기', exact:true }).click();
+      const options = formalQuestion.locator('.learning-choice');
+      await expect(options.and(formalAnswer)).toHaveCount(1);
+      const firstIsAnswer = await options.first().and(formalAnswer).count();
+      await options.nth(firstIsAnswer ? 1 : 0).click();
       const sessionResponse = await sessionResponseWait;
       const eventResponse = await eventResponseWait;
       expect(sessionResponse.status()).toBe(201);
       expect(eventResponse.status()).toBe(201);
+      await expect(page.locator('.learning-feedback.is-retry')).toBeVisible();
+      await page.locator('.learning-feedback.is-retry .primary').click();
+      await formalAnswer.click();
       await expect(page.locator('.learning-feedback.is-correct')).toBeVisible();
       await page.getByRole('button', { name: '놀이 고르기로' }).click();
       await expect.poll(() => eventReceipts.some(item => item.receipt?.event_type === 'session_ended'), { timeout: 15000 }).toBeTruthy();
@@ -247,6 +260,11 @@ test('수 세기·숫자·패턴은 직접 체험 안내 뒤 정식 입력만 �
       expect(verify.status()).toBe(200);
       const persisted = await verify.json();
       expect(persisted.session.details.data_origin).toBe('synthetic');
+      const attempts = persisted.events.filter(event => event.event_type === 'round_result');
+      expect(attempts.map(event => event.success)).toEqual([false, true]);
+      expect(attempts.map(event => event.details.attempt_index)).toEqual([1,2]);
+      expect(attempts[0].details.used_hint).toBe(true);
+      expect(attempts[0].details.problem_id).toBe(attempts[1].details.problem_id);
       expect(persisted.events.filter(event => event.event_type === 'round_result' && event.success === true)).toHaveLength(1);
       expect(persisted.events.some(event => event.event_type === 'session_ended')).toBeTruthy();
       await context.close();

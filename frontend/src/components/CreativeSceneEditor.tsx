@@ -253,12 +253,13 @@ export function CreativeSceneEditor({ initialDocument, onBack, onSaved, initialS
   };
 
   useEffect(() => {
+    if (savedStatus === 'completed' || document === initialDocument) return;
     const timer = window.setTimeout(() => {
       const ok = onSaved({ id: document.id, status: savedStatus, document, createdAt: document.createdAt, updatedAt: document.updatedAt });
       setSaveMessage(ok ? '작품이 자동 저장되었어요.' : '저장 공간이 부족해요. 기기에 여유 공간을 만든 뒤 다시 저장해 주세요.');
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [document, savedStatus, onSaved]);
+  }, [document, initialDocument, savedStatus, onSaved]);
   useEffect(() => () => {
     if (audioTimer.current !== null) window.clearTimeout(audioTimer.current);
     if (audioContext.current) void audioContext.current.close();
@@ -268,6 +269,8 @@ export function CreativeSceneEditor({ initialDocument, onBack, onSaved, initialS
   const changeSelected = (change: (item: CreativeSceneElement) => CreativeSceneElement) => updateElements(items => items.map(item => item.id === selected ? change(item) : item));
   const selectedElement = document.elements.find(item => item.id === selected);
   const saveCompleted = () => {
+    if (!document.elements.length) { setSaveMessage('먼저 그림을 만들어 봐요.'); return; }
+    if (savedStatus === 'completed') { setPlaying(true); window.setTimeout(() => setPlaying(false), 1800); return; }
     const ok = onSaved({ id: document.id, status: 'completed', document: { ...document, updatedAt: Date.now() }, createdAt: document.createdAt, updatedAt: Date.now() });
     setSaveMessage(ok ? '작품을 저장했어요!' : '저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.');
     if (ok) { setSavedStatus('completed'); setCompleted(true); setPlaying(true); window.setTimeout(() => setPlaying(false), 1800); }

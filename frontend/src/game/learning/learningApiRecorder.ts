@@ -1,6 +1,7 @@
 
 import { apiBase } from '../../apiBase';
 import type { LearningGameId } from './types';
+import type { MukTurn } from './mukJjiPpa';
 import { institutionPlanLink, readInstitutionPlay, type InstitutionPlanLink } from '../institutionPlay';
 import { readParticipantDailyPlan, requestNextPlanActivity } from '../participantPlan';
 import { type AwardReceipt, activeRewardPlayerId, publishAwardedBadges, receiptBadges, readRewardSession, rememberRewardSession } from '../rewards/rewardEventBuffer';
@@ -89,7 +90,7 @@ export interface LearningAnswerRecord {
 interface ApiEvent {
   client_event_id: string;
   sequence: number;
-  event_type: 'round_result' | 'session_ended' | 'creative_activity_started' | 'creative_work_saved' | 'creative_work_completed';
+  event_type: 'round_result' | 'muk_turn' | 'session_ended' | 'creative_activity_started' | 'creative_work_saved' | 'creative_work_completed';
   occurred_at: string;
   round_index?: number;
   success?: boolean;
@@ -108,6 +109,7 @@ interface PendingJob {
   firstProblem?: PlannedFirstProblem;
   serverId?: string;
   closed: boolean;
+  mukMatch?: boolean;
   nextSequence: number;
   events: ApiEvent[];
 }
@@ -246,6 +248,7 @@ function isValidEvent(value: unknown): value is ApiEvent {
     (event.sequence ?? 0) > 0 &&
     (
       event.event_type === 'round_result' ||
+      event.event_type === 'muk_turn' ||
       event.event_type === 'session_ended' ||
       event.event_type === 'creative_activity_started' ||
       event.event_type === 'creative_work_saved' ||
@@ -684,6 +687,34 @@ class LearningRecordingService {
     return request;
   }
 
+  /** One free match per session. A retry flushes the same queued id, never another turn. */
+  public async recordMukTurn(turn: MukTurn, sequence: number): Promise<boolean> {
+    if (!ENABLED) return true;
+    if (readInstitutionPlay()) throw new Error('FREE_MATCH_REQUIRED');
+    const game = 'MUK_JJI_PPA';
+    const job = this.getOrCreateJob(game);
+    if (!job || job.closed || job.institutionToken || job.nextSequence !== sequence ||
+        (sequence > 1 && !job.mukMatch) || totalPendingEvents(this.queue) >= MAX_TOTAL_EVENTS - 1) {
+      throw new Error('MATCH_NOT_QUEUED');
+    }
+    job.mukMatch = true;
+    job.events.push({ client_event_id: crypto.randomUUID(), sequence: job.nextSequence++,
+      event_type: 'muk_turn', occurred_at: new Date().toISOString(), details: { ...turn } });
+    if (turn.winner) {
+      this.finish(job);
+      this.active.delete(game);
+    }
+    this.persist();
+    return this.confirmMukTurn();
+  }
+
+  public async confirmMukTurn(): Promise<boolean> {
+    if (!await this.flush(true)) return false;
+    // A preceding practice session may have been draining a different queue snapshot.
+    if (this.queue.some(job => job.mukMatch && job.events.length)) await this.flush(true);
+    return !this.queue.some(job => job.mukMatch && job.events.length);
+  }
+
   /** Records coarse creation milestones only; pointer samples and artwork data stay local. */
   public recordCreativeEvent(
     eventType: 'creative_activity_started' | 'creative_work_saved' | 'creative_work_completed',
@@ -735,7 +766,7 @@ class LearningRecordingService {
   }
 
   /** Finalizes a completed planned session and atomically hands off its next item. */
-  public async handoffCompletedPlan(gameId: LearningGameId) {
+  public async handoffCompletedPlan(gameId: RecordingGameId) {
     if (!ENABLED || typeof window === 'undefined') throw new Error('PLAN_RECORDING_DISABLED');
     const handoff = readInstitutionPlay();
     const link = institutionPlanLink(handoff);
@@ -918,7 +949,7 @@ class LearningRecordingService {
             ...(job.institutionToken ? { institution_play_token: job.institutionToken } : {}),
             ...(job.planLink ? { plan_id: job.planLink.planId, plan_item_id: job.planLink.itemId } : {}),
             mode: contract.mode,
-            details: {},
+            details: job.mukMatch ? { play_kind: 'muk_match' } : {},
           },
         );
 
@@ -930,7 +961,7 @@ class LearningRecordingService {
 
         job.serverId = session.id;
         if (job.planLink) {
-          job.firstProblem = parseFirstProblem(session.configuration?.first_problem);
+          if (job.gameId !== 'EXPRESSION') job.firstProblem = parseFirstProblem(session.configuration?.first_problem);
           job.planLinked = true;
         }
         try {
@@ -973,6 +1004,7 @@ class LearningRecordingService {
         }
 
         const participationEvidence = event.event_type === 'round_result'
+          || event.event_type === 'muk_turn'
           || event.event_type === 'creative_work_saved'
           || event.event_type === 'creative_work_completed';
         if (!job.institutionToken && participationEvidence && stored.received_at) {

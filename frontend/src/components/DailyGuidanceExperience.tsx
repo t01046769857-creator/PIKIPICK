@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PikiCharacter } from './PikiCharacter';
 import { GameRulePractice } from './GameRulePractice';
 import { LearningTutorialPractice } from './LearningGames';
+import { ExpressionPractice } from './ImaginationExpressionPlay';
 import type { LearningGameId } from '../game/learning/types';
 import { apiBase } from '../apiBase';
 import { readParticipantDailyPlan, readParticipantGuidance, recordParticipantGuidance } from '../game/participantPlan';
@@ -158,7 +159,7 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
   };
   const finish = () => {
     if (busy) return;
-    if (loaded.feature === 'rock-paper-scissors') {
+    if (loaded.feature === 'rock-paper-scissors' || loaded.feature === 'imagination-expression') {
       setError('');
       setOpen(false);
       setPracticeOpen(true);
@@ -189,7 +190,7 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
   };
 
   return <>
-    {!practiceOpen && <button type="button" className="daily-guidance__help" onClick={requestHelp} disabled={busy}
+    {!practiceOpen && <button type="button" className="daily-guidance__help" data-feature={loaded.feature} onClick={requestHelp} disabled={busy}
       aria-label="피키에게 다시 도움 요청">피키 도움</button>
     }
     {open && <div className="daily-guidance" role="presentation">
@@ -210,8 +211,10 @@ export function DailyGuidanceExperience({ active, handoff, freeActivity }: {
     </div>}
     {practiceOpen && <div className="daily-guidance daily-guidance--practice" role="presentation">
       <section className="daily-guidance__practice" role="dialog" aria-modal="true"
-        aria-label={practiceGame ? `피키와 ${loaded?.title} 체험 연습` : '피키와 가위바위보 규칙 연습'}>
-        {practiceGame
+        aria-label={loaded.feature === 'rock-paper-scissors' ? '피키와 가위바위보 규칙 연습' : `피키와 ${loaded.title} 체험 연습`}>
+        {loaded.feature === 'imagination-expression'
+          ? <ExpressionPractice onComplete={completePractice} onSkip={close} disabled={busy} />
+          : practiceGame
           ? <LearningTutorialPractice gameId={practiceGame} onComplete={completePractice}
               onSkip={() => { if (!busy) close(); }} disabled={busy} />
           : <GameRulePractice onComplete={completePractice} onSkip={() => { if (!busy) close(); }} disabled={busy} />}
